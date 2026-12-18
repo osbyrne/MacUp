@@ -1,3 +1,4 @@
+#include <notify.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <dlfcn.h>
@@ -46,9 +47,21 @@ static int monitor(void) {
     void *lib = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login",RTLD_LAZY);
     int (*lock)(void) = lib ? dlsym(lib,"SACLockScreenImmediate") : NULL;
     if (!root || !battery || !lock) return 1;
-    int previous = 0, tick = 0;
+    int on, off, state, changed;
+    if (notify_register_check("com.osbyrne.wakemac.on",&on) ||
+        notify_register_check("com.osbyrne.wakemac.off",&off) ||
+        notify_register_check("com.osbyrne.wakemac.state",&state) ||
+        notify_check(on,&changed) || notify_check(off,&changed) || power(0)) return 1;
+    notify_set_state(state,0);
+    int previous = 0, tick = 0, awake = 0;
     while (!stopping) {
         if (getppid() == 1) return power(0);
+        int enable, disable;
+        if (notify_check(on,&enable) || notify_check(off,&disable)) return 1;
+        if (!awake && !enable) {
+            usleep(250000);
+            continue;
+        }
         int closed = readValue(root,CFSTR("AppleClamshellState"));
         if (closed < 0) return 1;
         if (closed && !previous) {
@@ -56,12 +69,19 @@ static int monitor(void) {
             run((char *[]){"/usr/bin/pmset","displaysleepnow",NULL});
         }
         previous = closed;
-        if (tick++ % 8 == 0) {
+        if (enable || disable || tick++ % 8 == 0) {
             int ac = readValue(battery,CFSTR("ExternalConnected"));
             int percent = readValue(battery,CFSTR("CurrentCapacity"));
-            int desired = policy(ac,percent);
+            int desired = !disable && policy(ac,percent);
             int current = readValue(root,CFSTR("SleepDisabled"));
             if (current < 0 || (current != desired && power(desired))) return 1;
+            if (readValue(root,CFSTR("SleepDisabled")) != desired) return 1;
+            awake = desired;
+            notify_set_state(state,awake);
+            if (!awake) {
+                previous = 0;
+                run((char *[]){"/usr/bin/open","-gj","-b","com.osbyrne.wakemac",NULL});
+            }
         }
         usleep(250000);
     }

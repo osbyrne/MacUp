@@ -17,7 +17,15 @@ test: all
 	zsh -n control
 	plutil -lint build/local.lidlock.plist
 
-install: test
+install: test app
+	mkdir -p "$(HOME)/Applications"
+	ditto build/WakeMac.app "$(HOME)/Applications/WakeMac.app"
+	open -gj "$(HOME)/Applications/WakeMac.app"
 	mkdir -p "$(DEST)" "$(HOME)/Library/LaunchAgents"
 	install -m 755 build/lidlock control "$(DEST)/"
 	install -m 644 build/local.lidlock.plist "$(AGENT)"
+
+.PHONY: app
+app:
+	zsh bundle.sh
+	codesign --verify --deep --strict build/WakeMac.app
