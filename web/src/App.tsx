@@ -12,10 +12,10 @@ const styles = stylex.create({
   },
   container: {
     width: "100%",
-    maxWidth: "880px",
+    maxWidth: "760px",
     display: "flex",
     flexDirection: "column",
-    gap: "48px",
+    gap: "64px",
   },
   hero: {
     display: "flex",
@@ -23,7 +23,8 @@ const styles = stylex.create({
     alignItems: "center",
     textAlign: "center",
     gap: "20px",
-    paddingTop: "16px",
+    paddingTop: "48px",
+    paddingBottom: "16px",
   },
   iconWrap: {
     width: "112px",
@@ -97,32 +98,30 @@ const styles = stylex.create({
     },
     transition: "transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease",
   },
-  grid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-    gap: "18px",
-  },
-  card: {
-    padding: "24px",
-    borderRadius: "24px",
-    backgroundColor: "var(--surface-glass)",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: "var(--surface-border)",
-    backdropFilter: "blur(20px)",
-    boxShadow: "var(--surface-shadow)",
+  sections: {
+    width: "100%",
+    maxWidth: "620px",
+    marginInline: "auto",
     display: "flex",
     flexDirection: "column",
-    gap: "10px",
+    gap: "48px",
+    paddingBlock: "16px",
   },
-  cardTitle: {
-    fontSize: "17px",
+  sectionItem: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "12px",
+  },
+  sectionTitle: {
+    fontSize: "clamp(1.375rem, 2.5vw, 1.75rem)",
     fontWeight: 650,
+    letterSpacing: "-0.02em",
+    lineHeight: 1.2,
     color: "var(--text-primary)",
   },
-  cardBody: {
-    fontSize: "14px",
-    lineHeight: 1.6,
+  sectionBody: {
+    fontSize: "17px",
+    lineHeight: 1.7,
     color: "var(--text-secondary)",
   },
   footer: {
@@ -228,14 +227,14 @@ export function App() {
           </div>
         </section>
 
-        <section {...stylex.props(styles.grid)}>
+        <div {...stylex.props(styles.sections)}>
           {FEATURES.map((feature) => (
-            <article key={feature.title} {...stylex.props(styles.card)}>
-              <h2 {...stylex.props(styles.cardTitle)}>{feature.title}</h2>
-              <p {...stylex.props(styles.cardBody)}>{feature.body}</p>
-            </article>
+            <section key={feature.title} {...stylex.props(styles.sectionItem)}>
+              <h2 {...stylex.props(styles.sectionTitle)}>{feature.title}</h2>
+              <p {...stylex.props(styles.sectionBody)}>{feature.body}</p>
+            </section>
           ))}
-        </section>
+        </div>
 
         <footer {...stylex.props(styles.footer)}>
           Built for macOS 26 with Swift, IOKit, and Control Center. Deployed on Cloudflare Workers with Alchemy.
