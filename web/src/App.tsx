@@ -213,8 +213,7 @@ export function App() {
           <span {...stylex.props(styles.badge)}>macOS 26 Control Center Utility</span>
           <h1 {...stylex.props(styles.title)}>MacUp</h1>
           <p {...stylex.props(styles.subtitle)}>
-            Keep your Mac awake with the lid closed. One native Control Center toggle, automatic lid-close lock, and a
-            10% battery cutoff.
+            let your agents work with the lid closed
           </p>
 
           <div {...stylex.props(styles.ctaRow)}>
