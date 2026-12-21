@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "worker", "alchemy.run.ts", "vite.config.ts"]
+  "include": ["src", "worker", "alchemy.run.ts", "alchemy.ci.ts", "vite.config.ts"]
 }
