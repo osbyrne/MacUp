@@ -77,10 +77,32 @@ const styles = stylex.create({
   ctaRow: {
     display: "flex",
     flexWrap: "wrap",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "center",
     gap: "14px",
     paddingTop: "4px",
+  },
+  nixGroup: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "6px",
+  },
+  nixSubtext: {
+    fontSize: "13px",
+    fontWeight: 500,
+    color: {
+      default: "#464866",
+      [dark]: "#c4c9eb",
+      ":hover": {
+        default: "#141420",
+        [dark]: "#ffffff",
+      },
+    },
+    textDecoration: {
+      default: "none",
+      ":hover": "underline",
+    },
   },
   downloadButton: {
     display: "inline-flex",
@@ -244,6 +266,7 @@ const DOWNLOAD_URL =
   "https://github.com/osbyrne/MacUp/releases/latest/download/MacUp.dmg";
 const NIX_APP_STORE_URL =
   "nix-app-store://install?flake=github%3Aosbyrne%2FMacUp&name=MacUp";
+const NIX_APP_STORE_SITE_URL = "https://nixappstore.osbyrne.workers.dev/";
 const LATEST_RELEASE_API =
   "https://api.github.com/repos/osbyrne/MacUp/releases/latest";
 
@@ -336,16 +359,26 @@ export function App() {
                 </svg>
                 {release.tagName ? `Download MacUp ${release.tagName} (.dmg)` : "Download Latest (.dmg)"}
               </a>
-              <a href={NIX_APP_STORE_URL} {...stylex.props(styles.nixButton)}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 2v20" />
-                  <path d="m4.93 7 14.14 10" />
-                  <path d="m19.07 7-14.14 10" />
-                  <path d="m9 4 3 3 3-3" />
-                  <path d="m9 20 3-3 3 3" />
-                </svg>
-                Download with Nix App Store
-              </a>
+              <div {...stylex.props(styles.nixGroup)}>
+                <a href={NIX_APP_STORE_URL} {...stylex.props(styles.nixButton)}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 2v20" />
+                    <path d="m4.93 7 14.14 10" />
+                    <path d="m19.07 7-14.14 10" />
+                    <path d="m9 4 3 3 3-3" />
+                    <path d="m9 20 3-3 3 3" />
+                  </svg>
+                  Download with Nix App Store
+                </a>
+                <a
+                  href={NIX_APP_STORE_SITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  {...stylex.props(styles.nixSubtext)}
+                >
+                  Curious about the Nix App Store?
+                </a>
+              </div>
             </div>
           </section>
 
