@@ -106,6 +106,34 @@ const styles = stylex.create({
     },
     transition: "transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease",
   },
+  nixButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "10px",
+    padding: "14px 24px",
+    borderRadius: "999px",
+    backgroundColor: {
+      default: "var(--surface-glass)",
+      ":hover": {
+        default: "rgba(255, 255, 255, 0.9)",
+        [dark]: "rgba(30, 41, 59, 0.85)",
+      },
+    },
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: "var(--surface-border)",
+    backdropFilter: "blur(16px)",
+    color: "var(--text-primary)",
+    fontSize: "15px",
+    fontWeight: 600,
+    textDecoration: "none",
+    boxShadow: "var(--surface-shadow)",
+    transform: {
+      default: "translateY(0)",
+      ":hover": "translateY(-1px)",
+    },
+    transition: "transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease",
+  },
   sections: {
     width: "100%",
     maxWidth: "620px",
@@ -214,6 +242,8 @@ const styles = stylex.create({
 
 const DOWNLOAD_URL =
   "https://github.com/osbyrne/MacUp/releases/latest/download/MacUp.dmg";
+const NIX_APP_STORE_URL =
+  "nix-app-store://install?flake=github%3Aosbyrne%2FMacUp&name=MacUp";
 const LATEST_RELEASE_API =
   "https://api.github.com/repos/osbyrne/MacUp/releases/latest";
 
@@ -305,6 +335,16 @@ export function App() {
                   <path d="M5 21h14" />
                 </svg>
                 {release.tagName ? `Download MacUp ${release.tagName} (.dmg)` : "Download Latest (.dmg)"}
+              </a>
+              <a href={NIX_APP_STORE_URL} {...stylex.props(styles.nixButton)}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 2v20" />
+                  <path d="m4.93 7 14.14 10" />
+                  <path d="m19.07 7-14.14 10" />
+                  <path d="m9 4 3 3 3-3" />
+                  <path d="m9 20 3-3 3 3" />
+                </svg>
+                Download with Nix App Store
               </a>
             </div>
           </section>
