@@ -151,6 +151,12 @@ const styles = stylex.create({
     },
     transition: "transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease",
   },
+  nixIcon: {
+    width: "22px",
+    height: "22px",
+    display: "block",
+    flexShrink: 0,
+  },
   sections: {
     width: "100%",
     maxWidth: "620px",
@@ -335,24 +341,6 @@ const fetchLatestReleaseEffect = Effect.tryPromise({
   catch: (error) => new Error(`Release lookup failed: ${String(error)}`),
 });
 
-const NIX_LAMBDA_PATH =
-  "m 309.54892,-710.38827 122.19683,211.67512 -56.15706,0.5268 -32.6236,-56.8692 -32.85645,56.5653 -27.90237,-0.011 -14.29086,-24.6896 46.81047,-80.4901 -33.22946,-57.8257 z";
-
-function NixSnowflakeIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 501.5625 501.5625" aria-hidden="true">
-      <g transform="translate(-156.474, 966.495)">
-        <path d={NIX_LAMBDA_PATH} fill="#7ebae4" transform="rotate(60, 407.112, -715.787)" />
-        <path d={NIX_LAMBDA_PATH} fill="#7ebae4" transform="rotate(-60, 407.312, -715.700)" />
-        <path d={NIX_LAMBDA_PATH} fill="#7ebae4" transform="rotate(180, 407.419, -715.757)" />
-        <path d={NIX_LAMBDA_PATH} fill="#5277c3" />
-        <path d={NIX_LAMBDA_PATH} fill="#5277c3" transform="rotate(120, 407.339, -716.084)" />
-        <path d={NIX_LAMBDA_PATH} fill="#5277c3" transform="rotate(-120, 407.288, -715.870)" />
-      </g>
-    </svg>
-  );
-}
-
 export function App() {
   const [release, setRelease] = useState<ReleaseInfo>({
     tagName: null,
@@ -421,7 +409,13 @@ export function App() {
               </a>
               <div {...stylex.props(styles.nixGroup)}>
                 <a href={NIX_APP_STORE_URL} {...stylex.props(styles.nixButton)}>
-                  <NixSnowflakeIcon />
+                  <img
+                    src="/nix-app-store-icon.png"
+                    alt=""
+                    width={22}
+                    height={22}
+                    {...stylex.props(styles.nixIcon)}
+                  />
                   Download with Nix App Store
                 </a>
                 <a
