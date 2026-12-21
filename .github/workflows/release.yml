@@ -1,0 +1,40 @@
+name: Release MacUp
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and test agent
+        run: make test
+
+      - name: Build WakeMac.app
+        env:
+          SIGN_IDENTITY: "-"
+        run: make app
+
+      - name: Package release archive
+        run: |
+          mkdir -p dist/MacUp
+          ditto build/WakeMac.app dist/MacUp/WakeMac.app
+          cp build/lidlock control build/local.lidlock.plist README.md dist/MacUp/
+          ditto -c -k --sequesterRsrc --keepParent dist/MacUp dist/MacUp-macOS.zip
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/MacUp-macOS.zip \
+            --title "MacUp ${GITHUB_REF_NAME}" \
+            --generate-notes

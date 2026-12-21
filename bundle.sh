@@ -8,8 +8,84 @@ IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
 IDENTITY=${IDENTITY:--}
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 xcrun swiftc -target "$ARCH-apple-macos26.0" WakeMac.swift -o "$APP/Contents/MacOS/WakeMac"
+
+ICON=build/AppIcon.icon
+rm -rf "$ICON" build/test_icon
+mkdir -p "$ICON/Assets"
+xcrun swift - "$ICON/Assets/cup.png" <<'SWIFT'
+import AppKit
+
+let outPath = CommandLine.arguments[1]
+let px = 1024
+let s = CGFloat(px)
+let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px,
+    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+)!
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+
+let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? NSColor.systemBlue
+let config = NSImage.SymbolConfiguration(pointSize: s * 0.44, weight: .medium)
+    .applying(.init(paletteColors: [accent]))
+if let sym = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: nil)?
+    .withSymbolConfiguration(config)
+{
+    let symSize = sym.size
+    let symRect = NSRect(
+        x: (s - symSize.width) / 2,
+        y: (s - symSize.height) / 2,
+        width: symSize.width,
+        height: symSize.height
+    )
+    sym.draw(in: symRect)
+}
+
+NSGraphicsContext.restoreGraphicsState()
+try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: outPath))
+SWIFT
+
+cat > "$ICON/icon.json" <<'JSON'
+{
+  "fill": {
+    "automatic-gradient": "srgb:1.00000,1.00000,1.00000,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "cup.png",
+          "name": "cup"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.4
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
+JSON
+
+xcrun actool "$ICON" \
+  --compile "$APP/Contents/Resources" \
+  --platform macosx \
+  --minimum-deployment-target 26.0 \
+  --target-device mac \
+  --app-icon AppIcon \
+  --output-partial-info-plist build/AppIcon-partial.plist >/dev/null
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -18,6 +94,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Wake Mac</string>
   <key>CFBundleIdentifier</key><string>com.osbyrne.wakemac</string>
   <key>CFBundleExecutable</key><string>WakeMac</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
