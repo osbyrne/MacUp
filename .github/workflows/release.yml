@@ -15,26 +15,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build and test agent
-        run: make test
-
-      - name: Build MacUp.app
+      - name: Build, test, and package DMG
         env:
           SIGN_IDENTITY: "-"
-        run: make app
-
-      - name: Package release archive
+          VERSION: ${{ github.ref_name }}
         run: |
-          mkdir -p dist/MacUp
-          ditto build/MacUp.app dist/MacUp/MacUp.app
-          cp build/lidlock control build/local.lidlock.plist README.md dist/MacUp/
-          ditto -c -k --sequesterRsrc --keepParent dist/MacUp dist/MacUp-macOS.zip
+          VERSION="${VERSION#v}" make dmg
 
-      - name: Create GitHub Release
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            dist/MacUp-macOS.zip \
-            --title "MacUp ${GITHUB_REF_NAME}" \
-            --generate-notes
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist/MacUp.dmg --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              dist/MacUp.dmg \
+              --title "MacUp ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

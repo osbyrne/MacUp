@@ -20,12 +20,22 @@ test: all
 install: test app
 	mkdir -p "$(HOME)/Applications"
 	ditto build/MacUp.app "$(HOME)/Applications/MacUp.app"
-	open -gj "$(HOME)/Applications/MacUp.app"
+	open -gj "$(HOME)/Applications/MacUp.app" --args --reload
 	mkdir -p "$(DEST)" "$(HOME)/Library/LaunchAgents"
 	install -m 755 build/lidlock control "$(DEST)/"
 	install -m 644 build/local.lidlock.plist "$(AGENT)"
 
-.PHONY: app
+.PHONY: app dmg
 app:
 	zsh bundle.sh
 	codesign --verify --deep --strict build/MacUp.app
+
+dmg: test app
+	rm -rf dist/dmg dist/MacUp.dmg
+	mkdir -p dist/dmg/Agent
+	ditto build/MacUp.app dist/dmg/MacUp.app
+	ln -s /Applications dist/dmg/Applications
+	cp build/lidlock control build/local.lidlock.plist dist/dmg/Agent/
+	cp README.md dist/dmg/README.md
+	hdiutil create -volname "MacUp" -srcfolder dist/dmg -ov -format UDZO dist/MacUp.dmg
+	hdiutil verify dist/MacUp.dmg

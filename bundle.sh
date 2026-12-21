@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 APP=build/MacUp.app
-VERSION=1.0
+VERSION=${VERSION:-1.0}
 ARCH=$(uname -m)
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
   | awk -F'"' '/Apple Development/ { print $2; exit }')}
@@ -9,7 +9,7 @@ IDENTITY=${IDENTITY:--}
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-xcrun swiftc -target "$ARCH-apple-macos26.0" MacUp.swift -o "$APP/Contents/MacOS/MacUp"
+xcrun swiftc -target "$ARCH-apple-macos26.0" -swift-version 6 -O -parse-as-library MacUp.swift -o "$APP/Contents/MacOS/MacUp"
 
 ICON=build/AppIcon.icon
 rm -rf "$ICON" build/test_icon

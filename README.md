@@ -1,8 +1,8 @@
 # MacUp
 
-Open Control Center, choose Edit Controls, search for MacUp and add **Keep awake**. The app has no Dock icon or window.
+Open **MacUp** from `~/Applications` to toggle **Keep awake**, read how it works, add it to the menu bar (optionally showing only when active), open Control Center settings to add the widget, or enable **Activate at startup**. You can also open Control Center, choose Edit Controls, search for MacUp and add **Keep awake**.
 
-The login agent starts with normal sleep enabled. When Keep awake is on, the Mac stays awake even with its lid closed. Closing the lid explicitly locks the session and sleeps the display. This uses a private login API, so verify locking and network access with a physical lid test after OS updates.
+By default, the login agent starts with normal sleep enabled unless **Activate at startup** is checked. When Keep awake is on, the Mac stays awake even with its lid closed. Closing the lid explicitly locks the session and sleeps the display. This uses a private login API, so verify locking and network access with a physical lid test after OS updates.
 
 At 10% or less on battery, Keep awake turns off and stays off until you enable it again. Turn it off before putting the Mac in a bag.
 

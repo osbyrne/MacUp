@@ -41,6 +41,23 @@ static int policy(int ac, int percent) {
     return ac == 1 || (ac == 0 && percent > 10 && percent <= 100);
 }
 
+static int readPref(CFStringRef key) {
+    Boolean exists = false;
+    Boolean value = CFPreferencesGetAppBooleanValue(key, CFSTR("com.osbyrne.macup"), &exists);
+    return exists && value;
+}
+
+static void reloadControls(void) {
+    int ui = 0;
+    uint64_t pid = 0;
+    if (notify_register_check("com.osbyrne.macup.ui", &ui) == 0) {
+        notify_get_state(ui, &pid);
+        notify_cancel(ui);
+    }
+    if (pid > 0 && kill((pid_t)pid, 0) == 0) return;
+    run((char *[]){"/usr/bin/open", "-gj", "-b", "com.osbyrne.macup", "--args", "--reload", NULL});
+}
+
 static int monitor(void) {
     io_service_t root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
     io_service_t battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"));
@@ -53,11 +70,17 @@ static int monitor(void) {
         notify_register_check("com.osbyrne.macup.state",&state) ||
         notify_check(on,&changed) || notify_check(off,&changed) || power(0)) return 1;
     notify_set_state(state,0);
+    notify_post("com.osbyrne.macup.state");
     int previous = 0, tick = 0, awake = 0;
+    int startup = readPref(CFSTR("activateAtStartup"));
     while (!stopping) {
         if (getppid() == 1) return power(0);
         int enable, disable;
         if (notify_check(on,&enable) || notify_check(off,&disable)) return 1;
+        if (startup) {
+            enable = 1;
+            startup = 0;
+        }
         if (!awake && !enable) {
             usleep(250000);
             continue;
@@ -76,12 +99,14 @@ static int monitor(void) {
             int current = readValue(root,CFSTR("SleepDisabled"));
             if (current < 0 || (current != desired && power(desired))) return 1;
             if (readValue(root,CFSTR("SleepDisabled")) != desired) return 1;
+            int changedState = (awake != desired);
             awake = desired;
             notify_set_state(state,awake);
-            if (!awake) {
-                previous = 0;
-                run((char *[]){"/usr/bin/open","-gj","-b","com.osbyrne.macup",NULL});
+            if (changedState || enable || disable) {
+                notify_post("com.osbyrne.macup.state");
             }
+            if (!awake) previous = 0;
+            if (changedState) reloadControls();
         }
         usleep(250000);
     }
