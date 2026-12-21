@@ -3,6 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
+    <script>
+      (function () {
+        var mq = window.matchMedia("(prefers-color-scheme: dark)");
+        function syncDarkReaderLock(isDark) {
+          var existing = document.querySelector('meta[name="darkreader-lock"]');
+          if (isDark) {
+            if (!existing) {
+              var meta = document.createElement("meta");
+              meta.name = "darkreader-lock";
+              document.head.appendChild(meta);
+            }
+          } else if (existing) {
+            existing.remove();
+          }
+        }
+        syncDarkReaderLock(mq.matches);
+        mq.addEventListener("change", function (e) {
+          syncDarkReaderLock(e.matches);
+        });
+      })();
+    </script>
     <title>MacUp — Keep your Mac awake with the lid closed</title>
     <meta
       name="description"
