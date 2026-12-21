@@ -2,13 +2,21 @@ import { useEffect, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Effect } from "effect";
 
+const mobile = "@media (max-width: 680px)";
+const dark = "@media (prefers-color-scheme: dark)";
+
 const styles = stylex.create({
-  page: {
+  shell: {
     minHeight: "100vh",
     display: "flex",
     flexDirection: "column",
+  },
+  page: {
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
     alignItems: "center",
-    padding: "48px 20px 80px",
+    padding: "48px 20px 64px",
   },
   container: {
     width: "100%",
@@ -125,9 +133,82 @@ const styles = stylex.create({
     color: "var(--text-secondary)",
   },
   footer: {
-    textAlign: "center",
-    fontSize: "13px",
-    color: "var(--text-muted)",
+    width: "100%",
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    maxWidth: "1120px",
+    padding: "24px",
+    marginInline: "auto",
+    justifyContent: {
+      default: "space-between",
+      [mobile]: "center",
+    },
+    gap: {
+      default: "16px 26px",
+      [mobile]: "12px 18px",
+    },
+    fontSize: "14px",
+    fontWeight: 500,
+    color: "var(--text-primary)",
+    boxSizing: "border-box",
+  },
+  credit: {
+    display: "inline-flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: "6px",
+    fontWeight: 450,
+    color: {
+      default: "#5b5c74",
+      [dark]: "#a6abcb",
+    },
+  },
+  link: {
+    textDecoration: "none",
+    color: "inherit",
+  },
+  navLink: {
+    textDecoration: {
+      default: "none",
+      ":hover": "underline",
+    },
+  },
+  authorPill: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "6px",
+    padding: "3px 9px 3px 3px",
+    borderRadius: "999px",
+    fontWeight: 550,
+    color: {
+      default: "#141420",
+      [dark]: "#f6f7ff",
+    },
+    backgroundColor: {
+      default: "#f1f2f9",
+      [dark]: "#1b1e33",
+      ":hover": {
+        default: "#e5e7f4",
+        [dark]: "#262a45",
+      },
+    },
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: {
+      default: "#1a1c3814",
+      [dark]: "#ffffff18",
+    },
+    boxSizing: "border-box",
+  },
+  authorAvatar: {
+    width: "20px",
+    height: "20px",
+    borderRadius: "50%",
+    objectFit: "cover",
+    display: "block",
+    flexShrink: 0,
   },
 });
 
@@ -203,43 +284,69 @@ export function App() {
   }, []);
 
   return (
-    <main {...stylex.props(styles.page)}>
-      <div {...stylex.props(styles.container)}>
-        <section {...stylex.props(styles.hero)}>
-          <div {...stylex.props(styles.iconWrap)}>
-            <img src="/app-icon.png" alt="MacUp Liquid Glass app icon" {...stylex.props(styles.iconImg)} />
-          </div>
-          <span {...stylex.props(styles.badge)}>macOS 26 Control Center Utility</span>
-          <h1 {...stylex.props(styles.title)}>MacUp</h1>
-          <p {...stylex.props(styles.subtitle)}>
-            let your agents work with the lid closed
-          </p>
+    <div {...stylex.props(styles.shell)}>
+      <main {...stylex.props(styles.page)}>
+        <div {...stylex.props(styles.container)}>
+          <section {...stylex.props(styles.hero)}>
+            <div {...stylex.props(styles.iconWrap)}>
+              <img src="/app-icon.png" alt="MacUp Liquid Glass app icon" {...stylex.props(styles.iconImg)} />
+            </div>
+            <span {...stylex.props(styles.badge)}>macOS 26 Control Center Utility</span>
+            <h1 {...stylex.props(styles.title)}>MacUp</h1>
+            <p {...stylex.props(styles.subtitle)}>
+              let your agents work with the lid closed
+            </p>
 
-          <div {...stylex.props(styles.ctaRow)}>
-            <a href={release.downloadUrl} {...stylex.props(styles.downloadButton)}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M12 3v12" />
-                <path d="m7 10 5 5 5-5" />
-                <path d="M5 21h14" />
-              </svg>
-              {release.tagName ? `Download MacUp ${release.tagName} (.dmg)` : "Download Latest (.dmg)"}
-            </a>
-          </div>
-        </section>
+            <div {...stylex.props(styles.ctaRow)}>
+              <a href={release.downloadUrl} {...stylex.props(styles.downloadButton)}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3v12" />
+                  <path d="m7 10 5 5 5-5" />
+                  <path d="M5 21h14" />
+                </svg>
+                {release.tagName ? `Download MacUp ${release.tagName} (.dmg)` : "Download Latest (.dmg)"}
+              </a>
+            </div>
+          </section>
 
-        <div {...stylex.props(styles.sections)}>
-          {FEATURES.map((feature) => (
-            <section key={feature.title} {...stylex.props(styles.sectionItem)}>
-              <h2 {...stylex.props(styles.sectionTitle)}>{feature.title}</h2>
-              <p {...stylex.props(styles.sectionBody)}>{feature.body}</p>
-            </section>
-          ))}
+          <div {...stylex.props(styles.sections)}>
+            {FEATURES.map((feature) => (
+              <section key={feature.title} {...stylex.props(styles.sectionItem)}>
+                <h2 {...stylex.props(styles.sectionTitle)}>{feature.title}</h2>
+                <p {...stylex.props(styles.sectionBody)}>{feature.body}</p>
+              </section>
+            ))}
+          </div>
         </div>
-
-        <footer {...stylex.props(styles.footer)}>
-          Built for macOS 26 with Swift, IOKit, and Control Center. Deployed on Cloudflare Workers with Alchemy.
-        </footer>
-      </div>
-    </main>
+      </main>
+      <footer {...stylex.props(styles.footer)}>
+        <span>MacUp</span>
+        <span {...stylex.props(styles.credit)}>
+          made by{" "}
+          <a
+            {...stylex.props(styles.link, styles.authorPill)}
+            href="https://x.com/osbyrneagain"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <img
+              {...stylex.props(styles.authorAvatar)}
+              src="/avatar.jpg"
+              alt=""
+              width={20}
+              height={20}
+            />
+            @osbyrneagain
+          </a>{" "}
+          with care
+        </span>
+        <a
+          {...stylex.props(styles.link, styles.navLink)}
+          href="https://github.com/osbyrne/MacUp/releases"
+        >
+          Release notes ↗
+        </a>
+      </footer>
+    </div>
   );
 }
