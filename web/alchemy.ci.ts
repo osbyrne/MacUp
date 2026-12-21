@@ -4,7 +4,7 @@ import * as GitHub from "@alchemy.run/github";
 import { Effect, Layer, Redacted } from "effect";
 
 const OWNER = "osbyrne";
-const REPO = "wake-mac";
+const REPO = "MacUp";
 
 export default Alchemy.Stack(
   "MacUpCI",

@@ -1,6 +1,6 @@
-# Wake Mac
+# MacUp
 
-Open Control Center, choose Edit Controls, search for Wake Mac and add **Keep awake**. The app has no Dock icon or window.
+Open Control Center, choose Edit Controls, search for MacUp and add **Keep awake**. The app has no Dock icon or window.
 
 The login agent starts with normal sleep enabled. When Keep awake is on, the Mac stays awake even with its lid closed. Closing the lid explicitly locks the session and sleeps the display. This uses a private login API, so verify locking and network access with a physical lid test after OS updates.
 
@@ -21,4 +21,4 @@ Run `make test` for the agent checks and `make app` to build and verify the sign
 - `./control stop` restores normal sleep and disables the agent until restarted.
 - `./control start` starts the agent and enables it at login.
 
-The extension posts Darwin notifications to the agent. To test without the gallery, run `notifyutil -p com.osbyrne.wakemac.on` or `notifyutil -p com.osbyrne.wakemac.off` and check status after a second.
+The extension posts Darwin notifications to the agent. To test without the gallery, run `notifyutil -p com.osbyrne.macup.on` or `notifyutil -p com.osbyrne.macup.off` and check status after a second.

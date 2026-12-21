@@ -8,7 +8,7 @@ struct WakeState: ControlValueProvider {
 
     func currentValue() async throws -> Bool {
         var token: Int32 = 0
-        guard notify_register_check("com.osbyrne.wakemac.state", &token) == 0 else { return false }
+        guard notify_register_check("com.osbyrne.macup.state", &token) == 0 else { return false }
         defer { notify_cancel(token) }
         var state: UInt64 = 0
         return notify_get_state(token, &state) == 0 && state == 1
@@ -23,7 +23,7 @@ struct SetAwake: SetValueIntent {
     @Parameter(title: "On") var value: Bool
 
     func perform() async throws -> some IntentResult {
-        notify_post(value ? "com.osbyrne.wakemac.on" : "com.osbyrne.wakemac.off")
+        notify_post(value ? "com.osbyrne.macup.on" : "com.osbyrne.macup.off")
         for _ in 0..<30 {
             try await Task.sleep(for: .milliseconds(50))
             if try await WakeState().currentValue() == value { return .result() }
@@ -35,7 +35,7 @@ struct SetAwake: SetValueIntent {
 @main
 struct WakeControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "com.osbyrne.wakemac.awake", provider: WakeState()) { awake in
+        StaticControlConfiguration(kind: "com.osbyrne.macup.awake", provider: WakeState()) { awake in
             ControlWidgetToggle(isOn: awake, action: SetAwake()) {
                 Label("Keep awake", systemImage: "cup.and.saucer")
             } valueLabel: { on in

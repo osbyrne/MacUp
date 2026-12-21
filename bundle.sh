@@ -1,6 +1,6 @@
 #!/bin/zsh
 set -euo pipefail
-APP=build/WakeMac.app
+APP=build/MacUp.app
 VERSION=1.0
 ARCH=$(uname -m)
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
@@ -9,7 +9,7 @@ IDENTITY=${IDENTITY:--}
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-xcrun swiftc -target "$ARCH-apple-macos26.0" WakeMac.swift -o "$APP/Contents/MacOS/WakeMac"
+xcrun swiftc -target "$ARCH-apple-macos26.0" MacUp.swift -o "$APP/Contents/MacOS/MacUp"
 
 ICON=build/AppIcon.icon
 rm -rf "$ICON" build/test_icon
@@ -90,10 +90,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Wake Mac</string>
-  <key>CFBundleDisplayName</key><string>Wake Mac</string>
-  <key>CFBundleIdentifier</key><string>com.osbyrne.wakemac</string>
-  <key>CFBundleExecutable</key><string>WakeMac</string>
+  <key>CFBundleName</key><string>MacUp</string>
+  <key>CFBundleDisplayName</key><string>MacUp</string>
+  <key>CFBundleIdentifier</key><string>com.osbyrne.macup</string>
+  <key>CFBundleExecutable</key><string>MacUp</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -108,35 +108,35 @@ PLIST
 # Control Center extension, built the way Xcode would: the entry point must be
 # _NSExtensionMain (Swift's own main crashes at launch), and the App Intents
 # metadata must be extracted or the system can't run the controls' intents.
-EXT=$APP/Contents/PlugIns/WakeControls.appex
+EXT=$APP/Contents/PlugIns/MacUpControls.appex
 OBJ=build/controls
 rm -rf "$OBJ"; mkdir -p "$OBJ" "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
-SRC=$PWD/WakeControls.swift
+SRC=$PWD/MacUpControls.swift
 TOOLCHAIN=${DEVELOPER_DIR:-$(xcode-select -p)}/Toolchains/XcodeDefault.xctoolchain
 print -r -- '["AppIntent","AppEntity","AppEnum","EntityQuery","TransientEntity","DynamicOptionsProvider","AppShortcutsProvider","AppIntentsPackage","ControlConfigurationIntent","SetValueIntent","ControlWidget"]' \
   > "$OBJ/protocols.json"
 xcrun swiftc -target "$ARCH-apple-macos26.0" -swift-version 6 -O -wmo -parse-as-library \
-  -application-extension -module-name WakeControls "$SRC" -o "$EXT/Contents/MacOS/WakeControls" \
+  -application-extension -module-name MacUpControls "$SRC" -o "$EXT/Contents/MacOS/MacUpControls" \
   -Xlinker -e -Xlinker _NSExtensionMain \
-  -emit-const-values-path "$OBJ/WakeControls.swiftconstvalues" \
+  -emit-const-values-path "$OBJ/MacUpControls.swiftconstvalues" \
   -Xfrontend -const-gather-protocols-file -Xfrontend "$OBJ/protocols.json"
 print -r -- "$SRC" > "$OBJ/sources.txt"
-print -r -- "$PWD/$OBJ/WakeControls.swiftconstvalues" > "$OBJ/constvals.txt"
+print -r -- "$PWD/$OBJ/MacUpControls.swiftconstvalues" > "$OBJ/constvals.txt"
 xcrun appintentsmetadataprocessor --force --deployment-aware-processing \
-  --output "$EXT/Contents/Resources" --toolchain-dir "$TOOLCHAIN" --module-name WakeControls \
+  --output "$EXT/Contents/Resources" --toolchain-dir "$TOOLCHAIN" --module-name MacUpControls \
   --sdk-root "$(xcrun --show-sdk-path)" --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
   --platform-family macOS --deployment-target 26.0 --target-triple "$ARCH-apple-macos26.0" \
   --source-file-list "$OBJ/sources.txt" --swift-const-vals-list "$OBJ/constvals.txt" \
-  --binary-file "$EXT/Contents/MacOS/WakeControls" 2>&1 | { rg -v ' appintentsmetadataprocessor\[' || true; }
+  --binary-file "$EXT/Contents/MacOS/MacUpControls" 2>&1 | { rg -v ' appintentsmetadataprocessor\[' || true; }
 
 cat > "$EXT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>WakeControls</string>
-  <key>CFBundleDisplayName</key><string>Wake Mac</string>
-  <key>CFBundleIdentifier</key><string>com.osbyrne.wakemac.controls</string>
-  <key>CFBundleExecutable</key><string>WakeControls</string>
+  <key>CFBundleName</key><string>MacUpControls</string>
+  <key>CFBundleDisplayName</key><string>MacUp</string>
+  <key>CFBundleIdentifier</key><string>com.osbyrne.macup.controls</string>
+  <key>CFBundleExecutable</key><string>MacUpControls</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>

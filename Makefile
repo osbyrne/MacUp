@@ -19,8 +19,8 @@ test: all
 
 install: test app
 	mkdir -p "$(HOME)/Applications"
-	ditto build/WakeMac.app "$(HOME)/Applications/WakeMac.app"
-	open -gj "$(HOME)/Applications/WakeMac.app"
+	ditto build/MacUp.app "$(HOME)/Applications/MacUp.app"
+	open -gj "$(HOME)/Applications/MacUp.app"
 	mkdir -p "$(DEST)" "$(HOME)/Library/LaunchAgents"
 	install -m 755 build/lidlock control "$(DEST)/"
 	install -m 644 build/local.lidlock.plist "$(AGENT)"
@@ -28,4 +28,4 @@ install: test app
 .PHONY: app
 app:
 	zsh bundle.sh
-	codesign --verify --deep --strict build/WakeMac.app
+	codesign --verify --deep --strict build/MacUp.app

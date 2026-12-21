@@ -217,7 +217,7 @@ const styles = stylex.create({
 });
 
 const DOWNLOAD_URL =
-  "https://github.com/osbyrne/wake-mac/releases/latest/download/MacUp-macOS.zip";
+  "https://github.com/osbyrne/MacUp/releases/latest/download/MacUp-macOS.zip";
 const INSTALL_CMD = `make test && make app && make install && ./control start`;
 
 const FEATURES = [
@@ -329,7 +329,7 @@ export function App() {
           </pre>
           <p {...stylex.props(styles.cardBody)}>
             Requires macOS 26+, Xcode, and an Apple Development signing identity. After installing, open Control Center,
-            choose Edit Controls, search for Wake Mac, and add Keep awake.
+            choose Edit Controls, search for MacUp, and add Keep awake.
           </p>
         </section>
 

@@ -48,9 +48,9 @@ static int monitor(void) {
     int (*lock)(void) = lib ? dlsym(lib,"SACLockScreenImmediate") : NULL;
     if (!root || !battery || !lock) return 1;
     int on, off, state, changed;
-    if (notify_register_check("com.osbyrne.wakemac.on",&on) ||
-        notify_register_check("com.osbyrne.wakemac.off",&off) ||
-        notify_register_check("com.osbyrne.wakemac.state",&state) ||
+    if (notify_register_check("com.osbyrne.macup.on",&on) ||
+        notify_register_check("com.osbyrne.macup.off",&off) ||
+        notify_register_check("com.osbyrne.macup.state",&state) ||
         notify_check(on,&changed) || notify_check(off,&changed) || power(0)) return 1;
     notify_set_state(state,0);
     int previous = 0, tick = 0, awake = 0;
@@ -80,7 +80,7 @@ static int monitor(void) {
             notify_set_state(state,awake);
             if (!awake) {
                 previous = 0;
-                run((char *[]){"/usr/bin/open","-gj","-b","com.osbyrne.wakemac",NULL});
+                run((char *[]){"/usr/bin/open","-gj","-b","com.osbyrne.macup",NULL});
             }
         }
         usleep(250000);
