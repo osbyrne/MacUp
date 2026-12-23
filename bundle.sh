@@ -9,6 +9,7 @@ IDENTITY=${IDENTITY:--}
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp update-ed25519.pub "$APP/Contents/Resources/"
 swift build -c release --product MacUp
 cp "$(swift build -c release --show-bin-path)/MacUp" "$APP/Contents/MacOS/MacUp"
 UPDATER="$APP/Contents/Frameworks/libmac_app_updater.dylib"

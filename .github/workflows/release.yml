@@ -22,15 +22,22 @@ jobs:
         run: |
           VERSION="${VERSION#v}" make dmg
 
+      - name: Sign release assets with Ed25519
+        uses: osbyrne/mac-app-updater@82eda239751196b09e1117382311ead626fa555e
+        env:
+          MAC_APP_UPDATE_KEY: ${{ secrets.MAC_APP_UPDATE_KEY }}
+        with:
+          directory: dist
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" dist/MacUp.dmg --clobber
+            gh release upload "${GITHUB_REF_NAME}" dist/MacUp.dmg dist/MacUp.dmg.sig --clobber
           else
             gh release create "${GITHUB_REF_NAME}" \
-              dist/MacUp.dmg \
+              dist/MacUp.dmg dist/MacUp.dmg.sig \
               --title "MacUp ${GITHUB_REF_NAME}" \
               --generate-notes
           fi
