@@ -6,6 +6,10 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "deploy": "alchemy deploy",
     "destroy": "alchemy destroy",
     "bootstrap:ci": "alchemy deploy alchemy.ci.ts --stage prod --profile osbyrne --yes"
