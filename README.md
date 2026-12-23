@@ -6,9 +6,15 @@ By default, the login agent starts with normal sleep enabled unless **Activate a
 
 At 10% or less on battery, both **Keep awake** and **Keep unlocked** turn off and stay off until you enable them again. Turn them off before putting the Mac in a bag.
 
+## App updates
+
+Choose **Check for updates** in the window or menu bar. MacUp imports [MacAppUpdater](https://github.com/osbyrne/mac-app-updater) through Swift Package Manager and bundles the Rust library from that same revision. A store-managed installation opens Nix App Store. Standalone installations check the latest GitHub release. Automatic replacement requires a matching Developer ID signature and Gatekeeper approval. For ad hoc releases, use **View releases** to download the disk image manually.
+
+The updater replaces the app and its Control Center extension. The separately installed LidLock agent keeps running. Use the install procedure below when the agent changes.
+
 ## Build and install
 
-Use macOS 26 or later, full Xcode and an Apple Development signing identity. Point DEVELOPER_DIR at Xcode's Contents/Developer directory if needed. The agent needs passwordless sudo for exactly these commands, already configured on the original Mac by Power Protect.
+Use macOS 26 or later, full Xcode, rustup and an Apple Development signing identity. Point DEVELOPER_DIR at Xcode's Contents/Developer directory if needed. The agent needs passwordless sudo for exactly these commands, already configured on the original Mac by Power Protect.
 
 ```sh
 /usr/bin/pmset -a disablesleep 1

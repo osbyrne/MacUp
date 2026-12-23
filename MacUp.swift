@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import MacAppUpdater
 import Observation
 import ServiceManagement
 import SwiftUI
@@ -30,6 +31,54 @@ private enum PrefKey {
 @MainActor
 @Observable
 final class MacUpStore {
+    private let updater = MacAppUpdater(repository: "osbyrne/MacUp", diskImage: "MacUp.dmg")
+    private(set) var updateStatus: UpdateStatus?
+    private(set) var updateMessage = "MacUp " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+    private(set) var updateBusy = false
+    private(set) var updateFailed = false
+
+    func checkUpdates(install version: String? = nil) {
+        guard !updateBusy else { return }
+        updateBusy = true
+        updateFailed = false
+        updateMessage = version == nil ? "Checking for updates…" : "Downloading and verifying…"
+        Task { [updater] in
+            defer { updateBusy = false }
+            do {
+                let status = try await Task.detached {
+                    try updater.check(approvedVersion: version)
+                }.value
+                if version != nil {
+                    NSApp.terminate(nil)
+                    return
+                }
+                updateStatus = status
+                switch status.action {
+                case .restart(let latest):
+                    updateMessage = "MacUp \(latest) is available"
+                case .updateInput:
+                    updateMessage = "Managed by Nix App Store"
+                case nil:
+                    updateMessage = status.channel == .github
+                        ? "MacUp \(status.current) is up to date"
+                        : "Update through your Nix profile or flake."
+                }
+            } catch {
+                updateStatus = nil
+                updateFailed = true
+                updateMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func openStoreUpdates() {
+        do {
+            try MacAppUpdater.openStoreUpdates()
+        } catch {
+            updateMessage = error.localizedDescription
+        }
+    }
+
     var isAwake = false
     var isUnlocked = false
     var isToggling = false
@@ -259,6 +308,10 @@ final class StatusBarController {
         openItem.target = self
         menu.addItem(openItem)
 
+        let checkItem = NSMenuItem(title: "Check for updates…", action: #selector(checkUpdates), keyEquivalent: "")
+        checkItem.target = self
+        menu.addItem(checkItem)
+
         let quitItem = NSMenuItem(title: "Quit MacUp", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -310,6 +363,11 @@ final class StatusBarController {
         onOpenWindow()
     }
 
+    @objc private func checkUpdates() {
+        onOpenWindow()
+        store.checkUpdates()
+    }
+
     @objc private func quitApp() {
         NSApp.terminate(nil)
     }
@@ -322,6 +380,7 @@ struct MacUpView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 headerSection
+                updateSection
                 explanationSection
                 placementSection
                 startupSection
@@ -329,6 +388,33 @@ struct MacUpView: View {
             .padding(20)
         }
         .frame(width: 460, height: min(760, (NSScreen.main?.visibleFrame.height ?? 800) - 60))
+    }
+
+    private var updateSection: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(store.updateMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if store.updateFailed {
+                    Link("View releases", destination: URL(string: "https://github.com/osbyrne/MacUp/releases/latest")!)
+                }
+            }
+            Spacer()
+            if store.updateBusy {
+                ProgressView().controlSize(.small)
+            } else {
+                switch store.updateStatus?.action {
+                case .restart(let version):
+                    Button("Update and restart") { store.checkUpdates(install: version) }
+                case .updateInput:
+                    Button("Open Nix App Store") { store.openStoreUpdates() }
+                case nil:
+                    Button("Check for updates") { store.checkUpdates() }
+                }
+            }
+        }
     }
 
     private var headerSection: some View {

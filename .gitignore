@@ -6,3 +6,5 @@ web/.alchemy/
 .direnv/
 .pre-commit-config.yaml
 
+/.build/
+/.swiftpm/
