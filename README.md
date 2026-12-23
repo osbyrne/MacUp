@@ -1,10 +1,10 @@
 # MacUp
 
-Open **MacUp** from `~/Applications` to toggle **Keep awake**, read how it works, add it to the menu bar (optionally showing only when active), open Control Center settings to add the widget, or enable **Activate at startup**. You can also open Control Center, choose Edit Controls, search for MacUp and add **Keep awake**.
+Open **MacUp** from `~/Applications` to toggle **Keep awake** or **Keep unlocked**, read how it works, add it to the menu bar (optionally showing only when active), open Control Center settings to add the widgets, or enable **Activate at startup**. You can also open Control Center, choose Edit Controls, search for MacUp and add **Keep awake** and **Keep unlocked**.
 
-By default, the login agent starts with normal sleep enabled unless **Activate at startup** is checked. When Keep awake is on, the Mac stays awake even with its lid closed. Closing the lid explicitly locks the session and sleeps the display. This uses a private login API, so verify locking and network access with a physical lid test after OS updates.
+By default, the login agent starts with normal sleep enabled unless **Activate at startup** is checked. When only **Keep awake** is on, the Mac stays awake even with its lid closed, and closing the lid explicitly locks the session and sleeps the display. When **Keep unlocked** is on, MacUp enables **Keep awake**, skips its lid lock and prevents idle display sleep. Anyone opening the lid may access your session. Manual locks, screen savers and enforced macOS policies still apply. Turning off **Keep unlocked** leaves **Keep awake** on. Turning off **Keep awake** also turns off **Keep unlocked**. This uses a private login API, so verify locking and network access with a physical lid test after OS updates.
 
-At 10% or less on battery, Keep awake turns off and stays off until you enable it again. Turn it off before putting the Mac in a bag.
+At 10% or less on battery, both **Keep awake** and **Keep unlocked** turn off and stay off until you enable them again. Turn them off before putting the Mac in a bag.
 
 ## Build and install
 
@@ -21,4 +21,4 @@ Run `make test` for the agent checks and `make app` to build and verify the sign
 - `./control stop` restores normal sleep and disables the agent until restarted.
 - `./control start` starts the agent and enables it at login.
 
-The extension posts Darwin notifications to the agent. To test without the gallery, run `notifyutil -p com.osbyrne.macup.on` or `notifyutil -p com.osbyrne.macup.off` and check status after a second.
+The extension posts Darwin notifications to the agent. To test without the gallery, run `notifyutil -p com.osbyrne.macup.on`, `notifyutil -p com.osbyrne.macup.off`, `notifyutil -p com.osbyrne.macup.unlock.on`, or `notifyutil -p com.osbyrne.macup.unlock.off` and check status after a second.

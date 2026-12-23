@@ -300,16 +300,16 @@ const STARS: Star[] = [
 
 const FEATURES = [
   {
-    title: "Native Control Center Toggle",
-    body: "Lives directly in macOS 26 Control Center via WidgetKit and App Intents. No Dock icon, no menu bar clutter, no background window.",
+    title: "Native Control Center Toggles",
+    body: "Lives directly in macOS 26 Control Center via WidgetKit and App Intents with dedicated Keep awake and Keep unlocked controls.",
   },
   {
-    title: "Locks When the Lid Closes",
-    body: "Keeps your Mac running and reachable on the network with the lid shut, while immediately locking the session and sleeping the display.",
+    title: "Lock or Stay Unlocked with the Lid Closed",
+    body: "Keep your Mac running and reachable with the lid shut while locking on close by default, or toggle the lock control to stay unlocked even when the lid is closed.",
   },
   {
     title: "10% Battery Safety Cutoff",
-    body: "Automatically restores normal sleep at 10% battery or below and stays off until you turn Keep awake back on.",
+    body: "Automatically restores normal sleep and locking at 10% battery or below and stays off until you turn it back on.",
   },
   {
     title: "Lightweight C LaunchAgent",

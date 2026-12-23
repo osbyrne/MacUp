@@ -10,7 +10,15 @@ private enum NotifyKey {
     static let on = "com.osbyrne.macup.on"
     static let off = "com.osbyrne.macup.off"
     static let state = "com.osbyrne.macup.state"
+    static let unlockOn = "com.osbyrne.macup.unlock.on"
+    static let unlockOff = "com.osbyrne.macup.unlock.off"
+    static let unlockState = "com.osbyrne.macup.unlock.state"
     static let ui = "com.osbyrne.macup.ui"
+}
+
+private enum ControlKind {
+    static let awake = "com.osbyrne.macup.awake"
+    static let unlocked = "com.osbyrne.macup.unlocked"
 }
 
 private enum PrefKey {
@@ -23,10 +31,16 @@ private enum PrefKey {
 @Observable
 final class MacUpStore {
     var isAwake = false
+    var isUnlocked = false
     var isToggling = false
     var statusError: String?
-    var inControlCenter = false
+    var awakeInControlCenter = false
+    var unlockInControlCenter = false
     var showControlCenterHint = false
+
+    var hasAllControlsInControlCenter: Bool {
+        awakeInControlCenter && unlockInControlCenter
+    }
 
     var showInMenuBar: Bool {
         didSet {
@@ -56,6 +70,7 @@ final class MacUpStore {
     var onStatusChange: (() -> Void)?
 
     private var stateToken: Int32 = 0
+    private var unlockStateToken: Int32 = 0
     private var uiToken: Int32 = 0
 
     init() {
@@ -80,6 +95,10 @@ final class MacUpStore {
             notify_cancel(stateToken)
             stateToken = 0
         }
+        if unlockStateToken != 0 {
+            notify_cancel(unlockStateToken)
+            unlockStateToken = 0
+        }
     }
 
     private func registerUIProcess() {
@@ -95,13 +114,31 @@ final class MacUpStore {
                 ControlCenter.shared.reloadAllControls()
             }
         }
+        notify_register_dispatch(NotifyKey.unlockState, &unlockStateToken, DispatchQueue.main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshState()
+                ControlCenter.shared.reloadAllControls()
+            }
+        }
     }
 
     func refreshState() {
-        guard stateToken != 0 else { return }
-        var value: UInt64 = 0
-        if notify_get_state(stateToken, &value) == 0 {
-            isAwake = (value == 1)
+        var changed = false
+        if stateToken != 0 {
+            var value: UInt64 = 0
+            if notify_get_state(stateToken, &value) == 0 {
+                isAwake = (value == 1)
+                changed = true
+            }
+        }
+        if unlockStateToken != 0 {
+            var value: UInt64 = 0
+            if notify_get_state(unlockStateToken, &value) == 0 {
+                isUnlocked = (value == 1)
+                changed = true
+            }
+        }
+        if changed {
             onStatusChange?()
         }
     }
@@ -130,6 +167,30 @@ final class MacUpStore {
         }
     }
 
+    func setUnlocked(_ target: Bool) {
+        guard !isToggling else { return }
+        isToggling = true
+        statusError = nil
+        notify_post(target ? NotifyKey.unlockOn : NotifyKey.unlockOff)
+
+        Task {
+            defer { isToggling = false }
+            for _ in 0..<30 {
+                try? await Task.sleep(for: .milliseconds(50))
+                refreshState()
+                if isUnlocked == target {
+                    ControlCenter.shared.reloadAllControls()
+                    return
+                }
+            }
+            if target {
+                statusError = "Could not turn on Keep unlocked. Check that the background agent is running and battery is above 10%."
+            } else {
+                statusError = "Could not reach the background agent."
+            }
+        }
+    }
+
     func toggleMenuBar() {
         showInMenuBar.toggle()
     }
@@ -146,9 +207,11 @@ final class MacUpStore {
     func refreshControlCenterStatus() async {
         do {
             let controls = try await ControlCenter.shared.currentControls()
-            inControlCenter = controls.contains { $0.kind == "com.osbyrne.macup.awake" }
+            awakeInControlCenter = controls.contains { $0.kind == ControlKind.awake }
+            unlockInControlCenter = controls.contains { $0.kind == ControlKind.unlocked }
         } catch {
-            inControlCenter = false
+            awakeInControlCenter = false
+            unlockInControlCenter = false
         }
     }
 
@@ -173,6 +236,7 @@ final class MacUpStore {
 final class StatusBarController {
     private let statusItem: NSStatusItem
     private let toggleMenuItem: NSMenuItem
+    private let unlockMenuItem: NSMenuItem
     private let store: MacUpStore
     private let onOpenWindow: () -> Void
 
@@ -183,8 +247,12 @@ final class StatusBarController {
 
         let menu = NSMenu()
         self.toggleMenuItem = NSMenuItem(title: "Keep awake", action: #selector(toggleAwake), keyEquivalent: "")
+        self.unlockMenuItem = NSMenuItem(title: "Keep unlocked", action: #selector(toggleUnlocked), keyEquivalent: "")
         self.toggleMenuItem.target = self
         menu.addItem(toggleMenuItem)
+
+        self.unlockMenuItem.target = self
+        menu.addItem(unlockMenuItem)
         menu.addItem(.separator())
 
         let openItem = NSMenuItem(title: "Open MacUp…", action: #selector(openWindow), keyEquivalent: ",")
@@ -200,23 +268,42 @@ final class StatusBarController {
     }
 
     func update() {
-        let visible = store.showInMenuBar && (!store.showInMenuBarOnlyWhenActive || store.isAwake)
+        let active = store.isAwake || store.isUnlocked
+        let visible = store.showInMenuBar && (!store.showInMenuBarOnlyWhenActive || active)
         statusItem.isVisible = visible
 
         if let button = statusItem.button {
-            let symbolName = store.isAwake ? "cup.and.saucer.fill" : "cup.and.saucer"
+            let symbolName: String
+            let toolTip: String
+            if store.isUnlocked {
+                symbolName = "lock.open.fill"
+                toolTip = "MacUp: Keep awake and Keep unlocked are On"
+            } else if store.isAwake {
+                symbolName = "cup.and.saucer.fill"
+                toolTip = "MacUp: Keep awake is On"
+            } else {
+                symbolName = "cup.and.saucer"
+                toolTip = "MacUp: Keep awake is Off"
+            }
             let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "MacUp")
             image?.isTemplate = true
             button.image = image
-            button.toolTip = store.isAwake ? "MacUp: Keep awake is On" : "MacUp: Keep awake is Off"
+            button.toolTip = toolTip
         }
 
         toggleMenuItem.state = store.isAwake ? .on : .off
         toggleMenuItem.title = store.isAwake ? "Keep awake (On)" : "Keep awake (Off)"
+
+        unlockMenuItem.state = store.isUnlocked ? .on : .off
+        unlockMenuItem.title = store.isUnlocked ? "Keep unlocked (On)" : "Keep unlocked (Off)"
     }
 
     @objc private func toggleAwake() {
         store.setAwake(!store.isAwake)
+    }
+
+    @objc private func toggleUnlocked() {
+        store.setUnlocked(!store.isUnlocked)
     }
 
     @objc private func openWindow() {
@@ -232,18 +319,20 @@ struct MacUpView: View {
     @Bindable var store: MacUpStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            headerSection
-            explanationSection
-            placementSection
-            startupSection
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                headerSection
+                explanationSection
+                placementSection
+                startupSection
+            }
+            .padding(20)
         }
-        .padding(20)
-        .frame(width: 460)
+        .frame(width: 460, height: min(760, (NSScreen.main?.visibleFrame.height ?? 800) - 60))
     }
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -257,9 +346,12 @@ struct MacUpView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Keep awake")
                         .font(.headline)
-                    Text(store.isAwake ? "Active; your Mac stays awake with the lid closed." : "Off; normal macOS sleep is enabled.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        store.isAwake ? "Your Mac keeps running with the lid closed." : "Your Mac sleeps normally."
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer()
@@ -273,6 +365,46 @@ struct MacUpView: View {
                 )
                 .toggleStyle(.switch)
                 .labelsHidden()
+                .disabled(store.isToggling)
+            }
+
+            Divider()
+
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(store.isUnlocked ? Color.orange.opacity(0.16) : Color.secondary.opacity(0.12))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: store.isUnlocked ? "lock.open.fill" : "lock")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(store.isUnlocked ? Color.orange : Color.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Keep unlocked")
+                        .font(.headline)
+                    Text(
+                        store.isUnlocked
+                            ? "Anyone who opens your Mac may access your session."
+                            : "Also turns on Keep awake."
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer()
+
+                Toggle(
+                    "Keep unlocked",
+                    isOn: Binding(
+                        get: { store.isUnlocked },
+                        set: { store.setUnlocked($0) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .tint(.orange)
                 .disabled(store.isToggling)
             }
 
@@ -296,8 +428,17 @@ struct MacUpView: View {
                 ExplanationRow(
                     symbol: "cup.and.saucer.fill",
                     color: .accentColor,
-                    title: "When turned on",
-                    detail: "Disables system sleep so your Mac keeps running with the lid closed. Closing the lid immediately locks your screen and turns off the display while background tasks and network stay active."
+                    title: "Keep awake",
+                    detail: "Closing the lid locks the screen by default while background tasks continue."
+                )
+
+                Divider()
+
+                ExplanationRow(
+                    symbol: "lock.open.fill",
+                    color: .orange,
+                    title: "Keep unlocked",
+                    detail: "Skips the lid lock and prevents idle display sleep. Manual locks and macOS security policies still apply."
                 )
 
                 Divider()
@@ -306,7 +447,7 @@ struct MacUpView: View {
                     symbol: "battery.25percent",
                     color: .orange,
                     title: "Battery protection",
-                    detail: "Automatically turns off at 10% battery or less to avoid draining your Mac. Turn it off before putting your Mac in a bag."
+                    detail: "Both controls turn off at 10% on battery. Turn them off before putting your Mac in a bag."
                 )
 
                 Divider()
@@ -314,8 +455,8 @@ struct MacUpView: View {
                 ExplanationRow(
                     symbol: "moon.zzz.fill",
                     color: .secondary,
-                    title: "When turned off",
-                    detail: "Restores normal macOS sleep behavior immediately. Closing the lid puts your Mac to sleep as usual."
+                    title: "When Keep awake is off",
+                    detail: "Keep unlocked turns off and normal sleep resumes."
                 )
             }
             .padding(14)
@@ -351,8 +492,8 @@ struct MacUpView: View {
 
                 if store.showInMenuBar {
                     Label(
-                        store.showInMenuBarOnlyWhenActive && !store.isAwake
-                            ? "Menu bar icon enabled (will appear while Keep awake is active)."
+                        store.showInMenuBarOnlyWhenActive && !(store.isAwake || store.isUnlocked)
+                            ? "Menu bar icon enabled (will appear while MacUp is active)."
                             : "Menu bar icon is enabled.",
                         systemImage: "checkmark.circle.fill"
                     )
@@ -360,12 +501,22 @@ struct MacUpView: View {
                     .foregroundStyle(.secondary)
                 }
 
-                if store.inControlCenter {
-                    Label("Keep awake is added to Control Center.", systemImage: "checkmark.circle.fill")
+                if store.hasAllControlsInControlCenter {
+                    Label("Keep awake and Keep unlocked are added to Control Center.", systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.green)
-                } else if store.showControlCenterHint {
-                    Text("In Control Center, click Edit Controls (or Add Controls in System Settings), search for MacUp, and add Keep awake.")
+                } else if store.awakeInControlCenter {
+                    Label("Keep awake is in Control Center. You can also add Keep unlocked in Edit Controls.", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                } else if store.unlockInControlCenter {
+                    Label("Keep unlocked is in Control Center. You can also add Keep awake in Edit Controls.", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+
+                if store.showControlCenterHint && !store.hasAllControlsInControlCenter {
+                    Text("In Control Center, click Edit Controls (or Add Controls in System Settings), search for MacUp, and add Keep awake or Keep unlocked.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
