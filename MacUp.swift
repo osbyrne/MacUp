@@ -524,7 +524,7 @@ struct MacUpView: View {
                     symbol: "lock.open.fill",
                     color: .orange,
                     title: "Keep unlocked",
-                    detail: "Skips the lid lock and prevents idle display sleep. Manual locks and macOS security policies still apply."
+                    detail: "Skips the lid lock so background tasks continue with the lid closed, while the display still sleeps. Manual locks and macOS security policies still apply."
                 )
 
                 Divider()

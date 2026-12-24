@@ -65,6 +65,10 @@ static int shouldLockLid(int awake, int unlocked, int closed, int lidLocked) {
     return awake && !unlocked && closed && !lidLocked;
 }
 
+static int shouldKeepDisplayAwake(int unlocked, int closed) {
+    return unlocked && !closed;
+}
+
 static void setDisplayAwake(int keepDisplayAwake, IOPMAssertionID *assertion) {
     if (keepDisplayAwake) {
         if (*assertion == kIOPMNullAssertionID) {
@@ -120,7 +124,7 @@ static int monitor(void) {
     notify_post("com.osbyrne.macup.state");
     notify_post("com.osbyrne.macup.unlock.state");
     ModeState mode = {0, 0};
-    int lidLocked = 0, tick = 0;
+    int lidLocked = 0, displaySlept = 0, tick = 0;
     IOPMAssertionID displayAssertion = kIOPMNullAssertionID;
     int startup = readPref(CFSTR("activateAtStartup"));
     while (!stopping) {
@@ -147,8 +151,14 @@ static int monitor(void) {
             int ac = readValue(battery,CFSTR("ExternalConnected"));
             int percent = readValue(battery,CFSTR("CurrentCapacity"));
             ModeState desired = nextMode(mode, ac, percent, enable, disable, enableUnlock, disableUnlock);
-            setDisplayAwake(desired.unlocked, &displayAssertion);
-            if (desired.unlocked && displayAssertion == kIOPMNullAssertionID) {
+            int closedNow = readValue(root,CFSTR("AppleClamshellState"));
+            if (closedNow < 0) {
+                setDisplayAwake(0, &displayAssertion);
+                return 1;
+            }
+            int keepDisplay = shouldKeepDisplayAwake(desired.unlocked, closedNow);
+            setDisplayAwake(keepDisplay, &displayAssertion);
+            if (keepDisplay && displayAssertion == kIOPMNullAssertionID) {
                 desired = mode;
                 desired.unlocked = 0;
             }
@@ -172,7 +182,7 @@ static int monitor(void) {
             if (unlockChanged || enableUnlock || disableUnlock || awakeChanged) {
                 notify_post("com.osbyrne.macup.unlock.state");
             }
-            if (!mode.awake) lidLocked = 0;
+            if (!mode.awake) lidLocked = displaySlept = 0;
             if (awakeChanged || unlockChanged) reloadControls();
         }
         if (mode.awake) {
@@ -183,11 +193,26 @@ static int monitor(void) {
             }
             if (!closed) {
                 lidLocked = 0;
-            } else if (shouldLockLid(mode.awake, mode.unlocked, closed, lidLocked)) {
-                lock();
-                run((char *[]){"/usr/bin/pmset","displaysleepnow",NULL});
-                lidLocked = 1;
+                displaySlept = 0;
+            } else {
+                if (shouldLockLid(mode.awake, mode.unlocked, closed, lidLocked)) {
+                    lock();
+                    setDisplayAwake(0, &displayAssertion);
+                    run((char *[]){"/usr/bin/pmset","displaysleepnow",NULL});
+                    lidLocked = 1;
+                    displaySlept = 1;
+                } else if (mode.unlocked && !displaySlept) {
+                    // Keep unlocked keeps the session alive, but the panel
+                    // should not stay lit (or attract attention) in a bag.
+                    // Drop the lid-open assertion before asking for sleep.
+                    setDisplayAwake(0, &displayAssertion);
+                    run((char *[]){"/usr/bin/pmset","displaysleepnow",NULL});
+                    displaySlept = 1;
+                }
             }
+            // An assertion taken while the lid was open must not keep the
+            // internal panel awake after the lid closes.
+            setDisplayAwake(shouldKeepDisplayAwake(mode.unlocked, closed), &displayAssertion);
         }
         usleep(250000);
     }
@@ -241,6 +266,11 @@ static int runTests(void) {
     if (shouldLockLid(1, 1, 1, 0)) return 1;
     if (shouldLockLid(0, 0, 1, 0)) return 1;
     if (shouldLockLid(1, 0, 0, 0)) return 1;
+
+    // The display assertion must not survive a closed lid
+    if (!shouldKeepDisplayAwake(1, 0)) return 1;
+    if (shouldKeepDisplayAwake(1, 1)) return 1;
+    if (shouldKeepDisplayAwake(0, 0)) return 1;
 
     return 0;
 }
