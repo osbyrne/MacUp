@@ -1,17 +1,20 @@
 #!/bin/zsh
 set -euo pipefail
 APP=build/MacUp.app
-VERSION=${VERSION:-1.3.0}
+VERSION=${VERSION:-1.4.0}
 ARCH=$(uname -m)
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
   | awk -F'"' '/Apple Development/ { print $2; exit }')}
 IDENTITY=${IDENTITY:--}
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Library/LaunchAgents"
 cp update-ed25519.pub "$APP/Contents/Resources/"
+cp agent.plist.in "$APP/Contents/Library/LaunchAgents/com.osbyrne.macup.agent.plist"
 swift build -c release --product MacUp
 cp "$(swift build -c release --show-bin-path)/MacUp" "$APP/Contents/MacOS/MacUp"
+clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework IOKit lidlock.c -o "$APP/Contents/MacOS/lidlock"
+codesign --force --sign "$IDENTITY" "$APP/Contents/MacOS/lidlock"
 UPDATER="$APP/Contents/Frameworks/libmac_app_updater.dylib"
 CARGO_TARGET_DIR="$PWD/.build/updater" .build/checkouts/mac-app-updater/build-library.sh "$UPDATER"
 codesign --force --sign "$IDENTITY" "$UPDATER"

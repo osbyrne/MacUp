@@ -11,6 +11,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <errno.h>
+#include <mach-o/dyld.h>
 
 extern char **environ;
 static volatile sig_atomic_t stopping;
@@ -103,6 +104,15 @@ static void reloadControls(void) {
     run((char *[]){"/usr/bin/open", "-gj", "-b", "com.osbyrne.macup", "--args", "--reload", NULL});
 }
 
+static char *selfPath(void) {
+    uint32_t size = 0;
+    _NSGetExecutablePath(NULL, &size);
+    char *path = malloc(size);
+    if (!path) return NULL;
+    if (_NSGetExecutablePath(path, &size)) return NULL;
+    return path;
+}
+
 static int monitor(void) {
     io_service_t root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
     io_service_t battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"));
@@ -128,10 +138,6 @@ static int monitor(void) {
     IOPMAssertionID displayAssertion = kIOPMNullAssertionID;
     int startup = readPref(CFSTR("activateAtStartup"));
     while (!stopping) {
-        if (getppid() == 1) {
-            setDisplayAwake(0, &displayAssertion);
-            return power(0);
-        }
         int enable, disable, enableUnlock, disableUnlock;
         if (notify_check(on,&enable) || notify_check(off,&disable) ||
             notify_check(unlockOn,&enableUnlock) || notify_check(unlockOff,&disableUnlock)) {
@@ -285,7 +291,9 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1],"--monitor")) return monitor();
     pid_t child;
     int status = 1;
-    if (!posix_spawn(&child,argv[0],NULL,NULL,(char *[]){argv[0],"--monitor",NULL},environ)) {
+    char *self = selfPath();
+    if (!self) return 1;
+    if (!posix_spawn(&child,self,NULL,NULL,(char *[]){self,"--monitor",NULL},environ)) {
         for (;;) {
             if (stopping) kill(child,SIGTERM);
             pid_t result = waitpid(child,&status,WNOHANG);

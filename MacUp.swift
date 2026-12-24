@@ -26,6 +26,18 @@ private enum PrefKey {
     static let showInMenuBar = "showInMenuBar"
     static let showInMenuBarOnlyWhenActive = "showInMenuBarOnlyWhenActive"
     static let activateAtStartup = "activateAtStartup"
+    static let launchAtLogin = "launchAtLogin"
+    static let agentVersion = "agentVersion"
+}
+
+private enum AgentKey {
+    static let plistName = "com.osbyrne.macup.agent.plist"
+    static let legacyPlist = "Library/LaunchAgents/local.lidlock.plist"
+    static let legacyLabel = "local.lidlock"
+    static let legacyFiles = [
+        "Library/Application Support/LidLock/lidlock",
+        "Library/Application Support/LidLock/control",
+    ]
 }
 
 @MainActor
@@ -86,6 +98,10 @@ final class MacUpStore {
     var awakeInControlCenter = false
     var unlockInControlCenter = false
     var showControlCenterHint = false
+    private(set) var agentRunning = false
+    private(set) var agentNeedsApproval = false
+    private(set) var openAtLogin = false
+    private(set) var agentError: String?
 
     var hasAllControlsInControlCenter: Bool {
         awakeInControlCenter && unlockInControlCenter
@@ -94,7 +110,6 @@ final class MacUpStore {
     var showInMenuBar: Bool {
         didSet {
             UserDefaults.standard.set(showInMenuBar, forKey: PrefKey.showInMenuBar)
-            syncLoginItem()
             onStatusChange?()
         }
     }
@@ -116,21 +131,31 @@ final class MacUpStore {
         }
     }
 
+    var launchAtLogin: Bool {
+        get { openAtLogin }
+        set { setOpenAtLogin(newValue) }
+    }
+
     var onStatusChange: (() -> Void)?
 
     private var stateToken: Int32 = 0
     private var unlockStateToken: Int32 = 0
     private var uiToken: Int32 = 0
+    private let agentService = SMAppService.agent(plistName: AgentKey.plistName)
+    private let loginService = SMAppService.mainApp
 
     init() {
         let defaults = UserDefaults.standard
         self.showInMenuBar = defaults.bool(forKey: PrefKey.showInMenuBar)
         self.showInMenuBarOnlyWhenActive = defaults.bool(forKey: PrefKey.showInMenuBarOnlyWhenActive)
         self.activateAtStartup = defaults.bool(forKey: PrefKey.activateAtStartup)
+        self.openAtLogin = defaults.bool(forKey: PrefKey.launchAtLogin)
 
         registerUIProcess()
         subscribeState()
         refreshState()
+        migrateLegacyAgent()
+        registerAgentIfNeeded()
         Task { await refreshControlCenterStatus() }
     }
 
@@ -209,9 +234,9 @@ final class MacUpStore {
                 }
             }
             if target {
-                statusError = "Could not turn on Keep awake. Check that the background agent is running and battery is above 10%."
+                statusError = "Could not turn on Keep awake. Check that the background agent is enabled in Login Items and battery is above 10%."
             } else {
-                statusError = "Could not reach the background agent."
+                statusError = "Could not reach the background agent. Check System Settings > General > Login Items."
             }
         }
     }
@@ -233,9 +258,9 @@ final class MacUpStore {
                 }
             }
             if target {
-                statusError = "Could not turn on Keep unlocked. Check that the background agent is running and battery is above 10%."
+                statusError = "Could not turn on Keep unlocked. Check that the background agent is enabled in Login Items and battery is above 10%."
             } else {
-                statusError = "Could not reach the background agent."
+                statusError = "Could not reach the background agent. Check System Settings > General > Login Items."
             }
         }
     }
@@ -264,20 +289,86 @@ final class MacUpStore {
         }
     }
 
-    private func syncLoginItem() {
+    private func registerAgentIfNeeded() {
+        let defaults = UserDefaults.standard
+        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        let previousVersion = defaults.string(forKey: PrefKey.agentVersion)
+        let status = agentService.status
         do {
-            if showInMenuBar {
-                if SMAppService.mainApp.status != .enabled {
-                    try SMAppService.mainApp.register()
+            // The helper changes with the app, so re-register after updates.
+            // If the user disabled it in Login Items, leave it alone.
+            if previousVersion != currentVersion, status != .requiresApproval {
+                if status == .enabled {
+                    try agentService.unregister()
                 }
-            } else {
-                if SMAppService.mainApp.status == .enabled {
-                    try SMAppService.mainApp.unregister()
-                }
+                try agentService.register()
+                defaults.set(currentVersion, forKey: PrefKey.agentVersion)
+            } else if status == .notRegistered || status == .notFound {
+                try agentService.register()
             }
         } catch {
-            // Registration may fail if running outside ~/Applications or ad-hoc signed.
+            agentError = error.localizedDescription
         }
+        refreshAgentStatus()
+    }
+
+    func setOpenAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                if loginService.status != .enabled {
+                    try loginService.register()
+                }
+            } else if loginService.status == .enabled {
+                try loginService.unregister()
+            }
+            UserDefaults.standard.set(enabled, forKey: PrefKey.launchAtLogin)
+        } catch {
+            statusError = error.localizedDescription
+        }
+        refreshAgentStatus()
+    }
+
+    func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
+    }
+
+    func refreshAgentStatus() {
+        agentRunning = agentService.status == .enabled
+        agentNeedsApproval = agentService.status == .requiresApproval
+        openAtLogin = loginService.status == .enabled
+        if agentRunning {
+            agentError = nil
+        }
+        onStatusChange?()
+    }
+
+    private func migrateLegacyAgent() {
+        let plist = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(AgentKey.legacyPlist)
+        let loaded = (try? runLaunchctl(["print", "gui/\(getuid())/\(AgentKey.legacyLabel)"])) ?? false
+        if loaded {
+            _ = try? runLaunchctl(["bootout", "gui/\(getuid())/\(AgentKey.legacyLabel)"])
+        }
+        if FileManager.default.fileExists(atPath: plist.path) {
+            try? FileManager.default.removeItem(at: plist)
+        }
+        for path in AgentKey.legacyFiles {
+            let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(path)
+            if FileManager.default.fileExists(atPath: file.path) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    private func runLaunchctl(_ arguments: [String]) throws -> Bool {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        task.arguments = arguments
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        try task.run()
+        task.waitUntilExit()
+        return task.terminationStatus == 0
     }
 }
 
@@ -615,20 +706,52 @@ struct MacUpView: View {
         }
     }
 
+    private var agentStatusText: String {
+        if store.agentRunning {
+            return "Background agent is running."
+        }
+        if let error = store.agentError {
+            return "Background agent error: \(error)"
+        }
+        if store.agentNeedsApproval {
+            return "Approve MacUp in System Settings > General > Login Items to enable the background agent."
+        }
+        return "Background agent is not running. Enable MacUp in System Settings > General > Login Items."
+    }
+
     private var startupSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Startup")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Open at login", isOn: $store.launchAtLogin)
+                    .toggleStyle(.checkbox)
+
                 Toggle("Activate at startup", isOn: $store.activateAtStartup)
                     .toggleStyle(.checkbox)
 
-                Text("Automatically enable Keep awake when you log in, as long as your Mac is on power or above 10% battery.")
+                Text("Open MacUp at login, then automatically enable Keep awake on power or above 10% battery. The background agent keeps monitoring the lid even when the MacUp window is closed.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 20)
+
+                Divider()
+
+                HStack(spacing: 8) {
+                    Image(systemName: store.agentRunning ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(store.agentRunning ? Color.green : Color.orange)
+                    Text(agentStatusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Login Items") {
+                        store.openLoginItemsSettings()
+                    }
+                    .controlSize(.small)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
@@ -711,6 +834,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         store?.refreshState()
+        store?.refreshAgentStatus()
         Task { await store?.refreshControlCenterStatus() }
     }
 
