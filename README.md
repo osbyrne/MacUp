@@ -23,6 +23,15 @@ Use macOS 26 or later, full Xcode, rustup and an Apple Development signing ident
 /usr/bin/pmset -a disablesleep 0
 ```
 
-Run `make test` for the agent checks and `make app` to build and verify the signed app. `make install` copies `MacUp.app` to `~/Applications` and launches it; the app registers the bundled login agent automatically. Approve MacUp in System Settings > General > Login Items if macOS asks.
+Use Nix for the build commands. Run them from the repository root:
+
+```sh
+nix run .#test     # agent checks and plist validation
+nix run .#app      # build and verify the signed app
+nix run .#install  # copy MacUp.app to ~/Applications and launch it
+nix run .#dmg      # package dist/MacUp.dmg
+```
+
+The app registers the bundled login agent automatically. Approve MacUp in System Settings > General > Login Items if macOS asks. `nix develop` provides Bun and the formatting/linting tools. Nix is only the entry point: it still uses the host Xcode, Rust (through rustup), codesign and hdiutil, so macOS builds must run on a Mac with full Xcode.
 
 The extension posts Darwin notifications to the agent. To test without the gallery, run `notifyutil -p com.osbyrne.macup.on`, `notifyutil -p com.osbyrne.macup.off`, `notifyutil -p com.osbyrne.macup.unlock.on`, or `notifyutil -p com.osbyrne.macup.unlock.off` and check status after a second.

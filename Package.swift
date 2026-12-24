@@ -12,7 +12,7 @@ let package = Package(
             name: "MacUp",
             dependencies: [.product(name: "MacAppUpdater", package: "mac-app-updater")],
             path: ".",
-            exclude: ["MacUpControls.swift", "Makefile", "README.md", "agent.plist.in", "build", "bundle.sh",
+            exclude: ["MacUpControls.swift", "README.md", "agent.plist.in", "build", "build.zsh", "bundle.sh",
                       "dist", "flake.lock", "flake.nix", "lidlock.c", "update-ed25519.pub", "web"],
             sources: ["MacUp.swift"]
         )

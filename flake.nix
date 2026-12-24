@@ -1,5 +1,5 @@
 {
-  description = "MacUp development environment";
+  description = "MacUp development environment and build commands";
 
   inputs = {
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
@@ -28,6 +28,7 @@
           system:
           let
             pkgs = nixpkgs.legacyPackages.${system};
+            isDarwin = nixpkgs.lib.hasSuffix "-darwin" system;
             runHooks =
               if git-hooks.lib ? ${system} then
                 git-hooks.lib.${system}.run
@@ -45,13 +46,43 @@
                 oxlint.enable = true;
               };
             };
+            # Nix is the build interface, but Xcode, codesign, hdiutil and the
+            # rustup toolchain are macOS/host tools, so the build runs in
+            # the checkout with the host PATH.
+            mkCommand =
+              name:
+              pkgs.writeShellApplication {
+                name = "macup-${name}";
+                runtimeInputs = [ pkgs.zsh ];
+                text = ''
+                  exec zsh ${./build.zsh} ${name}
+                '';
+              };
+            mkApp =
+              name:
+              nixpkgs.lib.optionalAttrs isDarwin {
+                ${name} = {
+                  type = "app";
+                  program = "${mkCommand name}/bin/macup-${name}";
+                  meta.description = "macup ${name}";
+                };
+              };
           in
           f {
-            inherit pkgs system preCommit;
+            inherit
+              pkgs
+              preCommit
+              mkApp
+              ;
           }
         );
     in
     {
+      apps = forAllSystems (
+        { mkApp, ... }:
+        mkApp "test" // mkApp "app" // mkApp "install" // mkApp "dmg"
+      );
+
       checks = forAllSystems (
         { preCommit, ... }:
         {
@@ -64,7 +95,6 @@
         {
           default = pkgs.mkShellNoCC {
             packages = [
-              pkgs.gnumake
               pkgs.bun
               pkgs.oxlint
               pkgs.oxfmt
