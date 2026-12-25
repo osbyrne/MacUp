@@ -2,6 +2,11 @@
 
 Open **MacUp** from `~/Applications` to toggle **Keep awake** or **Keep unlocked**, read how it works, add it to the menu bar (optionally showing only when active), open Control Center settings to add the widgets, or enable **Activate at startup**. You can also open Control Center, choose Edit Controls, search for MacUp and add **Keep awake** and **Keep unlocked**.
 
+<p>
+  <img src="web/public/screenshots/macup-app.png" alt="MacUp window showing the Keep awake and Keep unlocked toggles" width="360">
+  <img src="web/public/screenshots/macup-control-center.png" alt="MacUp Keep awake and Keep unlocked controls in macOS Control Center" width="360">
+</p>
+
 MacUp is a small menu-bar app plus a bundled `lidlock` background agent. The app registers the agent with macOS through ServiceManagement, so the agent starts at login and keeps running after the app window is closed or the app is quit. Closing the lid still works normally when neither mode is on. Use **Open at login** to launch the MacUp UI automatically, and **Activate at startup** to enable Keep awake at login.
 
 By default, the login agent starts with normal sleep enabled unless **Activate at startup** is checked. When only **Keep awake** is on, the Mac stays awake even with its lid closed, and closing the lid explicitly locks the session and sleeps the display. When **Keep unlocked** is on, MacUp enables **Keep awake**, skips its lid lock and lets the display sleep whenever the lid is closed while the session stays usable. Anyone opening the lid may access your session. Manual locks, screen savers and enforced macOS policies still apply. Turning off **Keep unlocked** leaves **Keep awake** on. Turning off **Keep awake** also turns off **Keep unlocked**. This uses a private login API, so verify locking and network access with a physical lid test after OS updates.
