@@ -93,17 +93,6 @@ static int readPref(CFStringRef key) {
     return exists && value;
 }
 
-static void reloadControls(void) {
-    int ui = 0;
-    uint64_t pid = 0;
-    if (notify_register_check("com.osbyrne.macup.ui", &ui) == 0) {
-        notify_get_state(ui, &pid);
-        notify_cancel(ui);
-    }
-    if (pid > 0 && kill((pid_t)pid, 0) == 0) return;
-    run((char *[]){"/usr/bin/open", "-gj", "-b", "com.osbyrne.macup", "--args", "--reload", NULL});
-}
-
 static char *selfPath(void) {
     uint32_t size = 0;
     _NSGetExecutablePath(NULL, &size);
@@ -189,7 +178,6 @@ static int monitor(void) {
                 notify_post("com.osbyrne.macup.unlock.state");
             }
             if (!mode.awake) lidLocked = displaySlept = 0;
-            if (awakeChanged || unlockChanged) reloadControls();
         }
         if (mode.awake) {
             int closed = readValue(root,CFSTR("AppleClamshellState"));

@@ -14,7 +14,6 @@ private enum NotifyKey {
     static let unlockOn = "com.osbyrne.macup.unlock.on"
     static let unlockOff = "com.osbyrne.macup.unlock.off"
     static let unlockState = "com.osbyrne.macup.unlock.state"
-    static let ui = "com.osbyrne.macup.ui"
 }
 
 private enum ControlKind {
@@ -140,7 +139,6 @@ final class MacUpStore {
 
     private var stateToken: Int32 = 0
     private var unlockStateToken: Int32 = 0
-    private var uiToken: Int32 = 0
     private let agentService = SMAppService.agent(plistName: AgentKey.plistName)
     private let loginService = SMAppService.mainApp
 
@@ -151,7 +149,6 @@ final class MacUpStore {
         self.activateAtStartup = defaults.bool(forKey: PrefKey.activateAtStartup)
         self.openAtLogin = defaults.bool(forKey: PrefKey.launchAtLogin)
 
-        registerUIProcess()
         subscribeState()
         refreshState()
         migrateLegacyAgent()
@@ -160,11 +157,6 @@ final class MacUpStore {
     }
 
     func cleanup() {
-        if uiToken != 0 {
-            notify_set_state(uiToken, 0)
-            notify_cancel(uiToken)
-            uiToken = 0
-        }
         if stateToken != 0 {
             notify_cancel(stateToken)
             stateToken = 0
@@ -172,12 +164,6 @@ final class MacUpStore {
         if unlockStateToken != 0 {
             notify_cancel(unlockStateToken)
             unlockStateToken = 0
-        }
-    }
-
-    private func registerUIProcess() {
-        if notify_register_check(NotifyKey.ui, &uiToken) == 0 {
-            notify_set_state(uiToken, UInt64(getpid()))
         }
     }
 
@@ -866,10 +852,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 @main
 struct MacUpApp {
     static func main() {
-        if CommandLine.arguments.contains("--reload") {
-            ControlCenter.shared.reloadAllControls()
-            return
-        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
