@@ -193,13 +193,9 @@ const styles = stylex.create({
   },
   controlScreenshot: {
     display: "block",
-    width: "min(100%, 530px)",
+    width: "min(100%, 584px)",
     height: "auto",
-    borderRadius: "14px",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: "var(--surface-border)",
-    boxShadow: "0 16px 45px rgba(0, 0, 0, 0.3)",
+    backgroundColor: "transparent",
   },
   screenshotCaption: {
     fontSize: "14px",
