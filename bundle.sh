@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 APP=build/MacUp.app
-VERSION=${VERSION:-1.4.0}
+VERSION=${VERSION:-1.4.2}
 ARCH=$(uname -m)
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
   | awk -F'"' '/Apple Development/ { print $2; exit }')}
