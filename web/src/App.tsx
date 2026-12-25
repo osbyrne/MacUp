@@ -686,8 +686,8 @@ export function App() {
               <img
                 src="/screenshots/macup-control-center.png"
                 alt="MacUp Keep awake and Keep unlocked controls in macOS Control Center"
-                width={370}
-                height={220}
+                width={584}
+                height={432}
                 loading="lazy"
                 {...stylex.props(styles.controlScreenshot)}
               />
