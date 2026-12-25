@@ -457,10 +457,10 @@ struct MacUpView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 headerSection
-                updateSection
                 explanationSection
                 placementSection
                 startupSection
+                updateSection
             }
             .padding(20)
         }
@@ -468,29 +468,37 @@ struct MacUpView: View {
     }
 
     private var updateSection: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(store.updateMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if store.updateFailed {
-                    Link("View releases", destination: URL(string: "https://github.com/osbyrne/MacUp/releases/latest")!)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Check for updates")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.updateMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if store.updateFailed {
+                        Link("View releases", destination: URL(string: "https://github.com/osbyrne/MacUp/releases/latest")!)
+                    }
+                }
+                Spacer()
+                if store.updateBusy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    switch store.updateStatus?.action {
+                    case .restart(let version):
+                        Button("Update and restart") { store.checkUpdates(install: version) }
+                    case .updateInput:
+                        Button("Open Nix App Store") { store.openStoreUpdates() }
+                    case nil:
+                        Button("Check for updates") { store.checkUpdates() }
+                    }
                 }
             }
-            Spacer()
-            if store.updateBusy {
-                ProgressView().controlSize(.small)
-            } else {
-                switch store.updateStatus?.action {
-                case .restart(let version):
-                    Button("Update and restart") { store.checkUpdates(install: version) }
-                case .updateInput:
-                    Button("Open Nix App Store") { store.openStoreUpdates() }
-                case nil:
-                    Button("Check for updates") { store.checkUpdates() }
-                }
-            }
+            .padding(14)
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
 
