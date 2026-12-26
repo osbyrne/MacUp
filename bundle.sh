@@ -16,7 +16,14 @@ cp "$(swift build -c release --show-bin-path)/MacUp" "$APP/Contents/MacOS/MacUp"
 clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework IOKit lidlock.c -o "$APP/Contents/MacOS/lidlock"
 codesign --force --sign "$IDENTITY" "$APP/Contents/MacOS/lidlock"
 UPDATER="$APP/Contents/Frameworks/libmac_app_updater.dylib"
-CARGO_TARGET_DIR="$PWD/.build/updater" .build/checkouts/mac-app-updater/build-library.sh "$UPDATER"
+mkdir -p "$APP/Contents/Frameworks"
+if command -v nix >/dev/null 2>&1; then
+  UPDATER_PKG=$(nix build --no-link --print-out-paths .#mac-app-updater)
+  cp "$UPDATER_PKG/lib/libmac_app_updater.dylib" "$UPDATER"
+  chmod u+w "$UPDATER"
+else
+  .build/checkouts/mac-app-updater/build-library.sh "$UPDATER"
+fi
 codesign --force --sign "$IDENTITY" "$UPDATER"
 
 ICON=build/AppIcon.icon

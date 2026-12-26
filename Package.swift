@@ -5,7 +5,7 @@ let package = Package(
     name: "MacUp",
     platforms: [.macOS("26.0")],
     dependencies: [
-        .package(url: "https://github.com/osbyrne/mac-app-updater.git", revision: "82eda239751196b09e1117382311ead626fa555e")
+        .package(url: "https://github.com/osbyrne/mac-app-updater.git", revision: "e445cf7466b1e62973312407f6eeef953004e92f")
     ],
     targets: [
         .executableTarget(

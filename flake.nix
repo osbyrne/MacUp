@@ -7,6 +7,10 @@
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    updater = {
+      url = "github:osbyrne/mac-app-updater";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -14,6 +18,7 @@
       self,
       nixpkgs,
       git-hooks,
+      updater,
     }:
     let
       systems = [
@@ -87,6 +92,7 @@
           in
           {
             inherit macup;
+            mac-app-updater = updater.packages.${system}.default;
             default = macup;
             default-bin = macup;
           }

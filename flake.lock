@@ -53,7 +53,28 @@
     "root": {
       "inputs": {
         "git-hooks": "git-hooks",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "updater": "updater"
+      }
+    },
+    "updater": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798323573,
+        "narHash": "sha256-IWZX93PMiGRh4lPSPrMXykHHMcVeB13KTRdwyhhddDI=",
+        "owner": "osbyrne",
+        "repo": "mac-app-updater",
+        "rev": "e445cf7466b1e62973312407f6eeef953004e92f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "osbyrne",
+        "repo": "mac-app-updater",
+        "type": "github"
       }
     }
   },
