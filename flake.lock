@@ -64,11 +64,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798323573,
-        "narHash": "sha256-IWZX93PMiGRh4lPSPrMXykHHMcVeB13KTRdwyhhddDI=",
+        "lastModified": 1798328568,
+        "narHash": "sha256-IxjNhaRQBvPBZ8epGcQ+6/MO0YhcU/aw9e80tVNGc84=",
         "owner": "osbyrne",
         "repo": "mac-app-updater",
-        "rev": "e445cf7466b1e62973312407f6eeef953004e92f",
+        "rev": "0c6c3ff676800a56ad4e07527d7d930244d2eedc",
         "type": "github"
       },
       "original": {
