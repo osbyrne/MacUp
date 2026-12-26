@@ -73,11 +73,26 @@
               pkgs
               preCommit
               mkApp
+              system
               ;
           }
         );
     in
     {
+      packages = forAllSystems (
+        { pkgs, system, ... }:
+        pkgs.lib.optionalAttrs (system == "aarch64-darwin") (
+          let
+            macup = pkgs.callPackage ./packaging/macos/prebuilt.nix { };
+          in
+          {
+            inherit macup;
+            default = macup;
+            default-bin = macup;
+          }
+        )
+      );
+
       apps = forAllSystems (
         { mkApp, ... }:
         mkApp "test" // mkApp "app" // mkApp "install" // mkApp "dmg"
