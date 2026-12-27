@@ -14,42 +14,45 @@ if [[ ! -f bundle.sh || ! -f lidlock.c || ! -f agent.plist.in ]]; then
   exit 2
 fi
 
+TMP_ROOT=${${TMPDIR:-/tmp}%/}
+
 usage() {
-  print -u2 "Usage: $0 [test|app|install|dmg]"
+  print -u2 "Usage: $0 [test|app|dmg]"
   exit 2
 }
 
-build_lidlock() {
-  mkdir -p build
-  clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework IOKit lidlock.c -o build/lidlock
+build_and_test_lidlock() {
+  local tmp_dir
+  tmp_dir=$(mktemp -d "$TMP_ROOT/macup-test.XXXXXX")
+  {
+    clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework IOKit lidlock.c -o "$tmp_dir/lidlock"
+    "$tmp_dir/lidlock" --test
+  } always {
+    rm -rf "$tmp_dir"
+  }
 }
 
 case "${1:-}" in
   test)
-    build_lidlock
-    ./build/lidlock --test
+    build_and_test_lidlock
     plutil -lint agent.plist.in
     ;;
   app)
-    zsh bundle.sh
-    codesign --verify --deep --strict build/MacUp.app
-    ;;
-  install)
-    MACUP_ROOT="$ROOT" "$0" test
-    MACUP_ROOT="$ROOT" "$0" app
-    mkdir -p "$HOME/Applications"
-    ditto build/MacUp.app "$HOME/Applications/MacUp.app"
-    open -gj "$HOME/Applications/MacUp.app" --args --background
+    APP_OUT=${APP_OUT:-"$(mktemp -d "$TMP_ROOT/macup-app.XXXXXX")/MacUp.app"}
+    APP_OUT="$APP_OUT" zsh bundle.sh
+    codesign --verify --deep --strict "$APP_OUT"
+    "$APP_OUT/Contents/MacOS/MacUp" --test
     ;;
   dmg)
-    MACUP_ROOT="$ROOT" "$0" test
-    MACUP_ROOT="$ROOT" "$0" app
-    rm -rf dist/dmg dist/MacUp.dmg
-    mkdir -p dist/dmg
-    ditto build/MacUp.app dist/dmg/MacUp.app
-    ln -s /Applications dist/dmg/Applications
-    cp README.md dist/dmg/README.md
-    hdiutil create -volname "MacUp" -srcfolder dist/dmg -ov -format UDZO dist/MacUp.dmg
+    MACUP_ROOT="$ROOT" zsh "$0" test
+    STAGING=$(mktemp -d "$TMP_ROOT/macup-dmg.XXXXXX")
+    trap 'rm -rf "$STAGING"' EXIT
+    APP_OUT="$STAGING/MacUp.app" MACUP_ROOT="$ROOT" zsh "$0" app
+    mkdir -p dist
+    rm -f dist/MacUp.dmg
+    ln -s /Applications "$STAGING/Applications"
+    cp README.md "$STAGING/README.md"
+    hdiutil create -volname "MacUp" -srcfolder "$STAGING" -ov -format UDZO dist/MacUp.dmg
     hdiutil verify dist/MacUp.dmg
     ;;
   *)

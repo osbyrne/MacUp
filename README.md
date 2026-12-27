@@ -1,6 +1,6 @@
 # MacUp
 
-Open **MacUp** from `~/Applications` to toggle **Keep awake** or **Keep unlocked**, read how it works, add it to the menu bar (optionally showing only when active), open Control Center settings to add the widgets, or enable **Activate at startup**. You can also open Control Center, choose Edit Controls, search for MacUp and add **Keep awake** and **Keep unlocked**.
+Open **MacUp** to toggle **Keep awake** or **Keep unlocked**, read how it works, add it to the menu bar (optionally showing only when active), open Control Center settings to add the widgets, or enable **Activate at startup**. You can also open Control Center, choose Edit Controls, search for MacUp and add **Keep awake** and **Keep unlocked**.
 
 <p>
   <img src="web/public/screenshots/macup-app.png" alt="MacUp window showing the Keep awake and Keep unlocked toggles" width="360">
@@ -19,9 +19,9 @@ Choose **Check for updates** in the window or menu bar. MacUp imports [MacAppUpd
 
 The updater replaces the app and its Control Center extension, and the next launch re-registers the bundled LidLock agent. The login agent itself is managed by the app; there is no separately installed helper to update.
 
-## Build and install
+## Build
 
-Use macOS 26 or later, full Xcode, rustup and an Apple Development signing identity. Point DEVELOPER_DIR at Xcode's Contents/Developer directory if needed. The agent needs passwordless sudo for exactly these commands, already configured on the original Mac by Power Protect.
+Use macOS 26 or later, full Xcode, rustup and an Apple Development signing identity. Point DEVELOPER_DIR at Xcode's Contents/Developer directory if needed. On first opening the app (or from the Permissions controls in the window), MacUp checks and prompts for both the background agent (Login Items) and administrator sleep-control permission, installing `/etc/sudoers.d/macup` for exactly these commands:
 
 ```sh
 /usr/bin/pmset -a disablesleep 1
@@ -32,11 +32,10 @@ Use Nix for the build commands. Run them from the repository root:
 
 ```sh
 nix run .#test     # agent checks and plist validation
-nix run .#app      # build and verify the signed app
-nix run .#install  # copy MacUp.app to ~/Applications and launch it
+nix run .#app      # build and verify a signed app in a temporary folder for local testing
 nix run .#dmg      # package dist/MacUp.dmg
 ```
 
-The app registers the bundled login agent automatically. Approve MacUp in System Settings > General > Login Items if macOS asks. `nix develop` provides Bun and the formatting/linting tools. Nix is only the entry point: it still uses the host Xcode, Rust (through rustup), codesign and hdiutil, so macOS builds must run on a Mac with full Xcode.
+Local test builds are written to a temporary folder (`$TMPDIR`) and are never installed into Applications; install and update through the release `.dmg`, the website, or Nix App Store. The app registers its bundled login agent automatically. Approve MacUp in System Settings > General > Login Items if macOS asks. `nix develop` provides Bun and the formatting/linting tools. Nix is only the entry point: it still uses the host Xcode, Rust (through rustup), codesign and hdiutil, so macOS builds must run on a Mac with full Xcode.
 
 The extension posts Darwin notifications to the agent. To test without the gallery, run `notifyutil -p com.osbyrne.macup.on`, `notifyutil -p com.osbyrne.macup.off`, `notifyutil -p com.osbyrne.macup.unlock.on`, or `notifyutil -p com.osbyrne.macup.unlock.off` and check status after a second.

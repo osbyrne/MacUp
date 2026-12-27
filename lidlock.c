@@ -102,26 +102,39 @@ static char *selfPath(void) {
     return path;
 }
 
+static int restoreSleepIfDisabled(void) {
+    io_service_t root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
+    if (!root) return power(0);
+    int current = readValue(root, CFSTR("SleepDisabled"));
+    IOObjectRelease(root);
+    if (current == 0) return 0;
+    return power(0);
+}
+
 static int monitor(void) {
     io_service_t root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
     io_service_t battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"));
     void *lib = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login",RTLD_LAZY);
     int (*lock)(void) = lib ? dlsym(lib,"SACLockScreenImmediate") : NULL;
     if (!root || !battery || !lock) return 1;
-    int on, off, state, unlockOn, unlockOff, unlockState, changed;
+    int on, off, state, unlockOn, unlockOff, unlockState, agentPid, changed;
     if (notify_register_check("com.osbyrne.macup.on",&on) ||
         notify_register_check("com.osbyrne.macup.off",&off) ||
         notify_register_check("com.osbyrne.macup.state",&state) ||
         notify_register_check("com.osbyrne.macup.unlock.on",&unlockOn) ||
         notify_register_check("com.osbyrne.macup.unlock.off",&unlockOff) ||
         notify_register_check("com.osbyrne.macup.unlock.state",&unlockState) ||
+        notify_register_check("com.osbyrne.macup.pid",&agentPid) ||
         notify_check(on,&changed) || notify_check(off,&changed) ||
-        notify_check(unlockOn,&changed) || notify_check(unlockOff,&changed) ||
-        power(0)) return 1;
+        notify_check(unlockOn,&changed) || notify_check(unlockOff,&changed)) return 1;
+    int initialSleepDisabled = readValue(root, CFSTR("SleepDisabled"));
+    if (initialSleepDisabled < 0 || (initialSleepDisabled != 0 && power(0))) return 1;
     notify_set_state(state,0);
     notify_set_state(unlockState,0);
+    notify_set_state(agentPid,(uint64_t)getpid());
     notify_post("com.osbyrne.macup.state");
     notify_post("com.osbyrne.macup.unlock.state");
+    notify_post("com.osbyrne.macup.pid");
     ModeState mode = {0, 0};
     int lidLocked = 0, displaySlept = 0, tick = 0;
     IOPMAssertionID displayAssertion = kIOPMNullAssertionID;
@@ -158,13 +171,24 @@ static int monitor(void) {
                 desired.unlocked = 0;
             }
             int current = readValue(root,CFSTR("SleepDisabled"));
-            if (current < 0 || (current != desired.awake && power(desired.awake))) {
+            if (current < 0) {
                 setDisplayAwake(0, &displayAssertion);
+                notify_set_state(agentPid, 0);
+                notify_post("com.osbyrne.macup.pid");
                 return 1;
             }
-            if (readValue(root,CFSTR("SleepDisabled")) != desired.awake) {
-                setDisplayAwake(0, &displayAssertion);
-                return 1;
+            if (current != desired.awake) {
+                if (power(desired.awake) || readValue(root,CFSTR("SleepDisabled")) != desired.awake) {
+                    setDisplayAwake(0, &displayAssertion);
+                    if (desired.awake == 1 && current == 0) {
+                        desired.awake = 0;
+                        desired.unlocked = 0;
+                    } else {
+                        notify_set_state(agentPid, 0);
+                        notify_post("com.osbyrne.macup.pid");
+                        return 1;
+                    }
+                }
             }
             int awakeChanged = (mode.awake != desired.awake);
             int unlockChanged = (mode.unlocked != desired.unlocked);
@@ -213,8 +237,10 @@ static int monitor(void) {
     setDisplayAwake(0, &displayAssertion);
     notify_set_state(state, 0);
     notify_set_state(unlockState, 0);
+    notify_set_state(agentPid, 0);
     notify_post("com.osbyrne.macup.state");
     notify_post("com.osbyrne.macup.unlock.state");
+    notify_post("com.osbyrne.macup.pid");
     return 0;
 }
 
@@ -289,5 +315,5 @@ int main(int argc, char **argv) {
             usleep(200000);
         }
     }
-    return power(0) || status;
+    return restoreSleepIfDisabled() || status;
 }

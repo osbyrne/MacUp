@@ -101,7 +101,7 @@
 
       apps = forAllSystems (
         { mkApp, ... }:
-        mkApp "test" // mkApp "app" // mkApp "install" // mkApp "dmg"
+        mkApp "test" // mkApp "app" // mkApp "dmg"
       );
 
       checks = forAllSystems (

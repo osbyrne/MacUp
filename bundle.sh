@@ -1,7 +1,14 @@
 #!/bin/zsh
 set -euo pipefail
-APP=build/MacUp.app
-VERSION=${VERSION:-1.5.1}
+TMP_ROOT=${${TMPDIR:-/tmp}%/}
+WORK_DIR=$(mktemp -d "$TMP_ROOT/macup-bundle.XXXXXX")
+trap 'rm -rf "$WORK_DIR"' EXIT
+if [[ -n "${APP_OUT:-}" ]]; then
+  APP=$APP_OUT
+else
+  APP="$(mktemp -d "$TMP_ROOT/macup-app.XXXXXX")/MacUp.app"
+fi
+VERSION=${VERSION:-1.6.0}
 ARCH=$(uname -m)
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
   | awk -F'"' '/Apple Development/ { print $2; exit }')}
@@ -26,8 +33,8 @@ else
 fi
 codesign --force --sign "$IDENTITY" "$UPDATER"
 
-ICON=build/AppIcon.icon
-rm -rf "$ICON" build/test_icon
+ICON=$WORK_DIR/AppIcon.icon
+rm -rf "$ICON"
 mkdir -p "$ICON/Assets"
 xcrun swift - "$ICON/Assets/cup.png" <<'SWIFT'
 import AppKit
@@ -99,7 +106,7 @@ xcrun actool "$ICON" \
   --minimum-deployment-target 26.0 \
   --target-device mac \
   --app-icon AppIcon \
-  --output-partial-info-plist build/AppIcon-partial.plist >/dev/null
+  --output-partial-info-plist "$WORK_DIR/AppIcon-partial.plist" >/dev/null
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -124,7 +131,7 @@ PLIST
 # _NSExtensionMain (Swift's own main crashes at launch), and the App Intents
 # metadata must be extracted or the system can't run the controls' intents.
 EXT=$APP/Contents/PlugIns/MacUpControls.appex
-OBJ=build/controls
+OBJ=$WORK_DIR/controls
 rm -rf "$OBJ"; mkdir -p "$OBJ" "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
 SRC=$PWD/MacUpControls.swift
 TOOLCHAIN=${DEVELOPER_DIR:-$(xcode-select -p)}/Toolchains/XcodeDefault.xctoolchain
@@ -136,7 +143,7 @@ xcrun swiftc -target "$ARCH-apple-macos26.0" -swift-version 6 -O -wmo -parse-as-
   -emit-const-values-path "$OBJ/MacUpControls.swiftconstvalues" \
   -Xfrontend -const-gather-protocols-file -Xfrontend "$OBJ/protocols.json"
 print -r -- "$SRC" > "$OBJ/sources.txt"
-print -r -- "$PWD/$OBJ/MacUpControls.swiftconstvalues" > "$OBJ/constvals.txt"
+print -r -- "$OBJ/MacUpControls.swiftconstvalues" > "$OBJ/constvals.txt"
 xcrun appintentsmetadataprocessor --force --deployment-aware-processing \
   --output "$EXT/Contents/Resources" --toolchain-dir "$TOOLCHAIN" --module-name MacUpControls \
   --sdk-root "$(xcrun --show-sdk-path)" --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \

@@ -14,6 +14,7 @@ private enum NotifyKey {
     static let unlockOn = "com.osbyrne.macup.unlock.on"
     static let unlockOff = "com.osbyrne.macup.unlock.off"
     static let unlockState = "com.osbyrne.macup.unlock.state"
+    static let agentPid = "com.osbyrne.macup.pid"
 }
 
 private enum ControlKind {
@@ -27,10 +28,14 @@ private enum PrefKey {
     static let activateAtStartup = "activateAtStartup"
     static let launchAtLogin = "launchAtLogin"
     static let agentVersion = "agentVersion"
+    static let hasShownPermissionsPrompt = "hasShownPermissionsPrompt"
 }
 
 private enum AgentKey {
     static let plistName = "com.osbyrne.macup.agent.plist"
+    static let label = "com.osbyrne.macup.agent"
+    static let lsregisterPath = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    static let sudoersPath = "/etc/sudoers.d/macup"
     static let legacyPlist = "Library/LaunchAgents/local.lidlock.plist"
     static let legacyLabel = "local.lidlock"
     static let legacyFiles = [
@@ -101,6 +106,15 @@ final class MacUpStore {
     private(set) var agentNeedsApproval = false
     private(set) var openAtLogin = false
     private(set) var agentError: String?
+    private(set) var conflictingAppPath: String?
+    private(set) var sleepControlAllowed = false
+    private(set) var sleepPermissionError: String?
+    private(set) var isRequestingSleepPermission = false
+    var showPermissionsPrompt = false
+
+    var hasAllPermissions: Bool {
+        agentRunning && sleepControlAllowed
+    }
 
     var hasAllControlsInControlCenter: Bool {
         awakeInControlCenter && unlockInControlCenter
@@ -136,9 +150,12 @@ final class MacUpStore {
     }
 
     var onStatusChange: (() -> Void)?
+    var onRequestWindow: (() -> Void)?
 
     private var stateToken: Int32 = 0
     private var unlockStateToken: Int32 = 0
+    private var agentPidToken: Int32 = 0
+    private var permissionPollTask: Task<Void, Never>?
     private let agentService = SMAppService.agent(plistName: AgentKey.plistName)
     private let loginService = SMAppService.mainApp
 
@@ -152,11 +169,13 @@ final class MacUpStore {
         subscribeState()
         refreshState()
         migrateLegacyAgent()
+        refreshSleepControlPermission()
         registerAgentIfNeeded()
         Task { await refreshControlCenterStatus() }
     }
 
     func cleanup() {
+        stopPermissionPolling()
         if stateToken != 0 {
             notify_cancel(stateToken)
             stateToken = 0
@@ -164,6 +183,10 @@ final class MacUpStore {
         if unlockStateToken != 0 {
             notify_cancel(unlockStateToken)
             unlockStateToken = 0
+        }
+        if agentPidToken != 0 {
+            notify_cancel(agentPidToken)
+            agentPidToken = 0
         }
     }
 
@@ -180,6 +203,7 @@ final class MacUpStore {
                 ControlCenter.shared.reloadAllControls()
             }
         }
+        notify_register_check(NotifyKey.agentPid, &agentPidToken)
     }
 
     func refreshState() {
@@ -203,14 +227,48 @@ final class MacUpStore {
         }
     }
 
+    private func ensureReadyForToggle(target: Bool, controlName: String) async -> Bool {
+        refreshPermissions(retryRegistrationIfUnregistered: true)
+        guard target else { return true }
+
+        if !hasAllPermissions {
+            if !sleepControlAllowed && !agentRunning {
+                statusError = "Grant permissions before turning on \(controlName)."
+            } else if !sleepControlAllowed {
+                statusError = "Sleep control permission is required to turn on \(controlName)."
+            } else if agentNeedsApproval {
+                statusError = "Approve MacUp in System Settings > General > Login Items to turn on \(controlName)."
+            } else {
+                statusError = "Background agent is not running. Grant permission to enable it."
+            }
+            presentPermissionsPrompt()
+            return false
+        }
+
+        if !isAgentProcessAlive() {
+            kickstartAgentIfNeeded()
+            for _ in 0..<15 {
+                try? await Task.sleep(for: .milliseconds(50))
+                if isAgentProcessAlive() {
+                    break
+                }
+            }
+        }
+        return true
+    }
+
     func setAwake(_ target: Bool) {
         guard !isToggling else { return }
         isToggling = true
         statusError = nil
-        notify_post(target ? NotifyKey.on : NotifyKey.off)
 
         Task {
             defer { isToggling = false }
+            guard await ensureReadyForToggle(target: target, controlName: "Keep awake") else {
+                return
+            }
+            notify_post(target ? NotifyKey.on : NotifyKey.off)
+
             for _ in 0..<30 {
                 try? await Task.sleep(for: .milliseconds(50))
                 refreshState()
@@ -219,8 +277,17 @@ final class MacUpStore {
                     return
                 }
             }
+            refreshPermissions(retryRegistrationIfUnregistered: false)
             if target {
-                statusError = "Could not turn on Keep awake. Check that the background agent is enabled in Login Items and battery is above 10%."
+                if !sleepControlAllowed {
+                    statusError = "Sleep control permission is required to turn on Keep awake."
+                    presentPermissionsPrompt()
+                } else if !agentRunning {
+                    statusError = "Background agent is not running. Approve MacUp in Login Items."
+                    presentPermissionsPrompt()
+                } else {
+                    statusError = "Could not turn on Keep awake. Check that battery is above 10% and permissions are granted."
+                }
             } else {
                 statusError = "Could not reach the background agent. Check System Settings > General > Login Items."
             }
@@ -231,10 +298,14 @@ final class MacUpStore {
         guard !isToggling else { return }
         isToggling = true
         statusError = nil
-        notify_post(target ? NotifyKey.unlockOn : NotifyKey.unlockOff)
 
         Task {
             defer { isToggling = false }
+            guard await ensureReadyForToggle(target: target, controlName: "Keep unlocked") else {
+                return
+            }
+            notify_post(target ? NotifyKey.unlockOn : NotifyKey.unlockOff)
+
             for _ in 0..<30 {
                 try? await Task.sleep(for: .milliseconds(50))
                 refreshState()
@@ -243,8 +314,17 @@ final class MacUpStore {
                     return
                 }
             }
+            refreshPermissions(retryRegistrationIfUnregistered: false)
             if target {
-                statusError = "Could not turn on Keep unlocked. Check that the background agent is enabled in Login Items and battery is above 10%."
+                if !sleepControlAllowed {
+                    statusError = "Sleep control permission is required to turn on Keep unlocked."
+                    presentPermissionsPrompt()
+                } else if !agentRunning {
+                    statusError = "Background agent is not running. Approve MacUp in Login Items."
+                    presentPermissionsPrompt()
+                } else {
+                    statusError = "Could not turn on Keep unlocked. Check that battery is above 10% and permissions are granted."
+                }
             } else {
                 statusError = "Could not reach the background agent. Check System Settings > General > Login Items."
             }
@@ -275,27 +355,214 @@ final class MacUpStore {
         }
     }
 
-    private func registerAgentIfNeeded() {
+    func maybeShowFirstLaunchPermissionsPrompt() {
+        refreshPermissions(retryRegistrationIfUnregistered: true)
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: PrefKey.hasShownPermissionsPrompt) {
+            defaults.set(true, forKey: PrefKey.hasShownPermissionsPrompt)
+            if !hasAllPermissions {
+                Task { @MainActor [weak self] in
+                    await Task.yield()
+                    guard let self, !self.hasAllPermissions else { return }
+                    self.showPermissionsPrompt = true
+                }
+            }
+        }
+    }
+
+    func presentPermissionsPrompt() {
+        refreshPermissions(retryRegistrationIfUnregistered: true)
+        onRequestWindow?()
+        showPermissionsPrompt = true
+    }
+
+    func refreshPermissions(retryRegistrationIfUnregistered: Bool = false) {
+        refreshSleepControlPermission()
+        if retryRegistrationIfUnregistered {
+            let status = agentService.status
+            if status == .notRegistered || status == .notFound {
+                registerAgentIfNeeded(forceRetry: false)
+                return
+            }
+        }
+        refreshAgentStatus()
+    }
+
+    func startPermissionPolling() {
+        guard permissionPollTask == nil else { return }
+        permissionPollTask = Task { [weak self] in
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                self.refreshPermissions(retryRegistrationIfUnregistered: false)
+                if self.hasAllPermissions {
+                    self.permissionPollTask = nil
+                    return
+                }
+            }
+            self?.permissionPollTask = nil
+        }
+    }
+
+    func stopPermissionPolling() {
+        permissionPollTask?.cancel()
+        permissionPollTask = nil
+    }
+
+    func registerAgentIfNeeded(forceRetry: Bool = false) {
         let defaults = UserDefaults.standard
         let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         let previousVersion = defaults.string(forKey: PrefKey.agentVersion)
         let status = agentService.status
+
+        conflictingAppPath = nil
+
+        if status == .requiresApproval && !forceRetry {
+            agentError = nil
+            refreshAgentStatus()
+            return
+        }
+
+        let needsVersionRefresh = (previousVersion != currentVersion) && (status != .requiresApproval)
+        let needsRegistration = forceRetry || status == .notRegistered || status == .notFound || needsVersionRefresh
+        guard needsRegistration else {
+            refreshAgentStatus()
+            return
+        }
+
+        if status == .notRegistered || status == .notFound {
+            pruneDeletedLaunchServicesEntries()
+        }
+
         do {
             // The helper changes with the app, so re-register after updates.
-            // If the user disabled it in Login Items, leave it alone.
-            if previousVersion != currentVersion, status != .requiresApproval {
-                if status == .enabled {
-                    try agentService.unregister()
-                }
+            // If the user disabled it in Login Items, leave it alone unless explicitly retried.
+            if status == .enabled && (needsVersionRefresh || forceRetry) {
+                try? agentService.unregister()
+            }
+            try agentService.register()
+            defaults.set(currentVersion, forKey: PrefKey.agentVersion)
+            agentError = nil
+        } catch {
+            if agentService.status == .requiresApproval {
+                agentError = nil
+                refreshAgentStatus()
+                return
+            }
+
+            // Refresh LaunchServices for this bundle in case a stale or moved copy
+            // caused backgroundtaskmanagementd to reject the process signature (EPERM).
+            refreshLaunchServicesRegistration()
+            do {
                 try agentService.register()
                 defaults.set(currentVersion, forKey: PrefKey.agentVersion)
-            } else if status == .notRegistered || status == .notFound {
-                try agentService.register()
+                agentError = nil
+            } catch let retryError {
+                if agentService.status == .requiresApproval {
+                    agentError = nil
+                } else if let conflict = findConflictingAppCopy() {
+                    conflictingAppPath = conflict
+                    agentError = "Another copy of MacUp at \(conflict) is blocking registration. Remove the other copy, then try again."
+                } else {
+                    agentError = retryError.localizedDescription
+                }
             }
-        } catch {
-            agentError = error.localizedDescription
         }
         refreshAgentStatus()
+    }
+
+    func requestAgentPermission() {
+        registerAgentIfNeeded(forceRetry: true)
+        if !agentRunning {
+            openLoginItemsSettings()
+            startPermissionPolling()
+        } else {
+            statusError = nil
+            if !isAgentProcessAlive() {
+                kickstartAgentIfNeeded()
+            }
+        }
+    }
+
+    func revealConflictingApp() {
+        guard let path = conflictingAppPath else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    func removeConflictingAppAndRetry() {
+        guard let path = conflictingAppPath else { return }
+        let url = URL(fileURLWithPath: path)
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            _ = runProcess(AgentKey.lsregisterPath, arguments: ["-u", path])
+            refreshLaunchServicesRegistration()
+            conflictingAppPath = nil
+            agentError = nil
+            registerAgentIfNeeded(forceRetry: true)
+        } catch {
+            agentError = "Could not move \(path) to Trash: \(error.localizedDescription)"
+        }
+    }
+
+    func refreshSleepControlPermission() {
+        sleepControlAllowed = checkSleepControlPermission()
+        if sleepControlAllowed {
+            sleepPermissionError = nil
+        }
+    }
+
+    func requestSleepControlPermission() {
+        guard !isRequestingSleepPermission else { return }
+        isRequestingSleepPermission = true
+        sleepPermissionError = nil
+        defer { isRequestingSleepPermission = false }
+
+        let sudoersContent = Self.buildSudoersContent(username: NSUserName())
+        let shellCommand = Self.buildInstallSudoersShellCommand(sudoersContent: sudoersContent)
+        let escapedCommand = shellCommand
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let scriptSource = """
+            do shell script "\(escapedCommand)" with administrator privileges with prompt "MacUp needs administrator permission to keep your Mac awake with the lid closed."
+            """
+
+        var errorInfo: NSDictionary?
+        if let script = NSAppleScript(source: scriptSource) {
+            _ = script.executeAndReturnError(&errorInfo)
+        } else {
+            sleepPermissionError = "Could not prepare administrator authorization prompt."
+        }
+
+        if let errorInfo {
+            let errorNumber = errorInfo[NSAppleScript.errorNumber] as? Int
+            if errorNumber != -128 {
+                let message = (errorInfo[NSAppleScript.errorBriefMessage] as? String)
+                    ?? (errorInfo[NSAppleScript.errorMessage] as? String)
+                    ?? "Could not grant sleep control permission."
+                sleepPermissionError = message
+            }
+        }
+
+        refreshPermissions(retryRegistrationIfUnregistered: true)
+        if sleepControlAllowed {
+            statusError = nil
+            sleepPermissionError = nil
+            if agentRunning {
+                kickstartAgentIfNeeded()
+            }
+        }
+    }
+
+    func requestMissingPermissions() {
+        if !sleepControlAllowed {
+            requestSleepControlPermission()
+        }
+        if !agentRunning {
+            requestAgentPermission()
+        }
+        if hasAllPermissions {
+            showPermissionsPrompt = false
+        }
     }
 
     func setOpenAtLogin(_ enabled: Bool) {
@@ -319,13 +586,175 @@ final class MacUpStore {
     }
 
     func refreshAgentStatus() {
-        agentRunning = agentService.status == .enabled
-        agentNeedsApproval = agentService.status == .requiresApproval
+        let status = agentService.status
+        agentRunning = status == .enabled
+        agentNeedsApproval = status == .requiresApproval
         openAtLogin = loginService.status == .enabled
-        if agentRunning {
+        if agentRunning || agentNeedsApproval {
             agentError = nil
+            conflictingAppPath = nil
         }
         onStatusChange?()
+    }
+
+    private func isAgentProcessAlive() -> Bool {
+        guard agentPidToken != 0 else { return false }
+        var value: UInt64 = 0
+        guard notify_get_state(agentPidToken, &value) == 0, value > 0, value <= UInt64(Int32.max) else {
+            return false
+        }
+        let pid = pid_t(value)
+        return kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    private func kickstartAgentIfNeeded() {
+        _ = try? runLaunchctl(["kickstart", "-k", "gui/\(getuid())/\(AgentKey.label)"])
+    }
+
+    private func checkSleepControlPermission() -> Bool {
+        guard let output = runCommandOutput("/usr/bin/sudo", arguments: ["-n", "-l"]) else {
+            return false
+        }
+        return Self.sudoersOutputAllowsSleepControl(output)
+    }
+
+    nonisolated static func buildSudoersContent(username: String) -> String {
+        var lines = [
+            "Cmnd_Alias PMSET_MACUP = /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0",
+            "%admin ALL=(ALL) NOPASSWD: PMSET_MACUP",
+        ]
+        if isSafePosixUsername(username) {
+            lines.append("\(username) ALL=(ALL) NOPASSWD: PMSET_MACUP")
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private nonisolated static func isSafePosixUsername(_ username: String) -> Bool {
+        guard !username.isEmpty, username.count <= 64 else { return false }
+        return username.unicodeScalars.allSatisfy { scalar in
+            (scalar >= "a" && scalar <= "z")
+                || (scalar >= "A" && scalar <= "Z")
+                || (scalar >= "0" && scalar <= "9")
+                || scalar == "_" || scalar == "-" || scalar == "."
+        }
+    }
+
+    private nonisolated static func buildInstallSudoersShellCommand(sudoersContent: String) -> String {
+        let lines = sudoersContent.split(whereSeparator: \.isNewline).map { line in
+            "'" + line.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        let printfArgs = lines.joined(separator: " ")
+        return "tmp=$(mktemp /tmp/macup-sudoers.XXXXXX) && trap 'rm -f \"$tmp\"' EXIT && printf '%s\\n' \(printfArgs) > \"$tmp\" && chmod 0440 \"$tmp\" && chown root:wheel \"$tmp\" && /usr/sbin/visudo -cf \"$tmp\" && mkdir -p /etc/sudoers.d && mv \"$tmp\" \(AgentKey.sudoersPath)"
+    }
+
+    nonisolated static func sudoersOutputAllowsSleepControl(_ output: String) -> Bool {
+        let rawLines = output.split(whereSeparator: \.isNewline).map(String.init)
+        var inCommandsSection = false
+        var ruleLines: [String] = []
+
+        for line in rawLines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if !inCommandsSection {
+                if trimmed.contains("may run the following commands") {
+                    inCommandsSection = true
+                }
+                continue
+            }
+            if trimmed.isEmpty { continue }
+            if trimmed.hasPrefix("(") {
+                ruleLines.append(trimmed)
+            } else if !ruleLines.isEmpty {
+                ruleLines[ruleLines.count - 1] += " " + trimmed
+            }
+        }
+
+        var allowsDisableSleep = false
+        var allowsEnableSleep = false
+
+        for rule in ruleLines {
+            guard let closeParen = rule.firstIndex(of: ")") else { continue }
+            let body = rule[rule.index(after: closeParen)...]
+            var isNoPasswd = false
+
+            for segment in body.split(separator: ",") {
+                var text = segment.trimmingCharacters(in: .whitespaces)
+                while let colon = text.firstIndex(of: ":") {
+                    let prefix = String(text[..<colon]).trimmingCharacters(in: .whitespaces)
+                    let isTag = !prefix.isEmpty && prefix.unicodeScalars.allSatisfy {
+                        ($0 >= "A" && $0 <= "Z") || $0 == "_"
+                    }
+                    guard isTag else { break }
+                    if prefix == "NOPASSWD" {
+                        isNoPasswd = true
+                    } else if prefix == "PASSWD" {
+                        isNoPasswd = false
+                    }
+                    text = String(text[text.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                }
+
+                guard isNoPasswd else { continue }
+                let normalized = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if normalized == "ALL"
+                    || normalized == "/usr/bin/pmset *"
+                    || normalized == "/usr/bin/pmset -a disablesleep *"
+                {
+                    allowsDisableSleep = true
+                    allowsEnableSleep = true
+                } else if normalized == "/usr/bin/pmset -a disablesleep 1" {
+                    allowsDisableSleep = true
+                } else if normalized == "/usr/bin/pmset -a disablesleep 0" {
+                    allowsEnableSleep = true
+                }
+            }
+        }
+
+        return allowsDisableSleep && allowsEnableSleep
+    }
+
+    private func pruneDeletedLaunchServicesEntries() {
+        let currentURL = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        let registeredURLs = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID)
+        var pruned = false
+        for url in registeredURLs {
+            let normalized = url.resolvingSymlinksInPath().standardizedFileURL
+            if normalized != currentURL, !FileManager.default.fileExists(atPath: normalized.path) {
+                _ = runProcess(AgentKey.lsregisterPath, arguments: ["-u", normalized.path])
+                pruned = true
+            }
+        }
+        if pruned {
+            _ = runProcess(AgentKey.lsregisterPath, arguments: ["-f", currentURL.path])
+        }
+    }
+
+    private func refreshLaunchServicesRegistration() {
+        pruneDeletedLaunchServicesEntries()
+        let currentURL = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
+        _ = runProcess(AgentKey.lsregisterPath, arguments: ["-f", currentURL.path])
+    }
+
+    private func findConflictingAppCopy() -> String? {
+        let currentURL = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
+        var candidates: [URL] = []
+        if let bundleID = Bundle.main.bundleIdentifier {
+            candidates.append(contentsOf: NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID))
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        candidates.append(contentsOf: [
+            URL(fileURLWithPath: "/Applications/MacUp.app"),
+            home.appendingPathComponent("Applications/MacUp.app"),
+            home.appendingPathComponent("Applications/Nix App Store Apps/MacUp.app"),
+        ])
+
+        for candidate in candidates {
+            guard FileManager.default.fileExists(atPath: candidate.path) else { continue }
+            let normalized = candidate.resolvingSymlinksInPath().standardizedFileURL
+            if normalized != currentURL {
+                return normalized.path
+            }
+        }
+        return nil
     }
 
     private func migrateLegacyAgent() {
@@ -347,14 +776,40 @@ final class MacUpStore {
     }
 
     private func runLaunchctl(_ arguments: [String]) throws -> Bool {
+        runProcess("/bin/launchctl", arguments: arguments)
+    }
+
+    private func runProcess(_ executablePath: String, arguments: [String]) -> Bool {
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        task.executableURL = URL(fileURLWithPath: executablePath)
         task.arguments = arguments
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
-        try task.run()
-        task.waitUntilExit()
-        return task.terminationStatus == 0
+        do {
+            try task.run()
+            task.waitUntilExit()
+            return task.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }
+
+    private func runCommandOutput(_ executablePath: String, arguments: [String]) -> String? {
+        let task = Process()
+        let stdout = Pipe()
+        task.executableURL = URL(fileURLWithPath: executablePath)
+        task.arguments = arguments
+        task.standardOutput = stdout
+        task.standardError = FileHandle.nullDevice
+        do {
+            try task.run()
+            let data = stdout.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else { return nil }
+            return String(data: data, encoding: .utf8)
+        } catch {
+            return nil
+        }
     }
 }
 
@@ -457,6 +912,9 @@ struct MacUpView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 headerSection
+                if !store.hasAllPermissions {
+                    permissionsBannerSection
+                }
                 explanationSection
                 placementSection
                 startupSection
@@ -465,6 +923,77 @@ struct MacUpView: View {
             .padding(20)
         }
         .frame(width: 460, height: min(760, (NSScreen.main?.visibleFrame.height ?? 800) - 60))
+        .sheet(isPresented: $store.showPermissionsPrompt) {
+            PermissionsPromptView(store: store)
+        }
+    }
+
+    private var permissionsBannerSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.shield.fill")
+                    .foregroundStyle(.orange)
+                Text("Permissions needed")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Grant permissions") {
+                    store.presentPermissionsPrompt()
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+            }
+
+            if !store.agentRunning {
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(agentStatusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if store.conflictingAppPath != nil {
+                        Button("Remove old copy") {
+                            store.removeConflictingAppAndRetry()
+                        }
+                        .controlSize(.small)
+                    }
+                    Button(store.agentNeedsApproval ? "Open Login Items" : "Enable") {
+                        store.requestAgentPermission()
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            if !store.sleepControlAllowed {
+                if !store.agentRunning {
+                    Divider()
+                }
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(sleepStatusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if store.isRequestingSleepPermission {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Grant permission") {
+                            store.requestSleepControlPermission()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.30), lineWidth: 1)
+        )
     }
 
     private var updateSection: some View {
@@ -580,9 +1109,19 @@ struct MacUpView: View {
             }
 
             if let error = store.statusError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                HStack(alignment: .center, spacing: 8) {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if !store.hasAllPermissions {
+                        Button("Fix permissions") {
+                            store.presentPermissionsPrompt()
+                        }
+                        .controlSize(.small)
+                    }
+                }
             }
         }
         .padding(14)
@@ -704,18 +1243,28 @@ struct MacUpView: View {
         if store.agentRunning {
             return "Background agent is running."
         }
-        if let error = store.agentError {
-            return "Background agent error: \(error)"
-        }
         if store.agentNeedsApproval {
             return "Approve MacUp in System Settings > General > Login Items to enable the background agent."
         }
-        return "Background agent is not running. Enable MacUp in System Settings > General > Login Items."
+        if let error = store.agentError {
+            return "Background agent error: \(error)"
+        }
+        return "Background agent is not running. Enable it so Keep awake works in the background."
+    }
+
+    private var sleepStatusText: String {
+        if store.sleepControlAllowed {
+            return "Sleep control permission is granted."
+        }
+        if let error = store.sleepPermissionError {
+            return "Sleep control permission error: \(error)"
+        }
+        return "Administrator permission is needed so MacUp can disable sleep when the lid is closed."
     }
 
     private var startupSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Startup")
+            Text("Startup & permissions")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -741,16 +1290,217 @@ struct MacUpView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Login Items") {
-                        store.openLoginItemsSettings()
+                    if !store.agentRunning {
+                        Button(store.agentNeedsApproval ? "Allow in Login Items" : "Enable") {
+                            store.requestAgentPermission()
+                        }
+                        .controlSize(.small)
+                    } else {
+                        Button("Login Items") {
+                            store.openLoginItemsSettings()
+                        }
+                        .controlSize(.small)
                     }
-                    .controlSize(.small)
+                }
+
+                Divider()
+
+                HStack(spacing: 8) {
+                    Image(systemName: store.sleepControlAllowed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(store.sleepControlAllowed ? Color.green : Color.orange)
+                    Text(sleepStatusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if !store.sleepControlAllowed {
+                        if store.isRequestingSleepPermission {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Grant permission") {
+                                store.requestSleepControlPermission()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+    }
+}
+
+private struct PermissionsPromptView: View {
+    @Bindable var store: MacUpStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(store.hasAllPermissions ? Color.green.opacity(0.16) : Color.orange.opacity(0.16))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: store.hasAllPermissions ? "checkmark.shield.fill" : "lock.shield.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(store.hasAllPermissions ? Color.green : Color.orange)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.hasAllPermissions ? "Permissions granted" : "Permissions needed")
+                        .font(.headline)
+                    Text(
+                        store.hasAllPermissions
+                            ? "MacUp is ready to keep your Mac awake with the lid closed."
+                            : "MacUp needs these permissions to keep your Mac awake with the lid closed."
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: store.agentRunning ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(store.agentRunning ? Color.green : Color.orange)
+                        .padding(.top, 2)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Background agent")
+                            .font(.subheadline.weight(.semibold))
+                        Text(agentDetailText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer()
+
+                    if store.agentRunning {
+                        Text("Allowed")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.green)
+                    } else {
+                        VStack(alignment: .trailing, spacing: 6) {
+                            Button(store.agentNeedsApproval ? "Open Login Items" : "Enable") {
+                                store.requestAgentPermission()
+                            }
+                            .controlSize(.small)
+
+                            if store.conflictingAppPath != nil {
+                                Button("Remove old copy") {
+                                    store.removeConflictingAppAndRetry()
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
+
+                Divider()
+
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: store.sleepControlAllowed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(store.sleepControlAllowed ? Color.green : Color.orange)
+                        .padding(.top, 2)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Sleep control")
+                            .font(.subheadline.weight(.semibold))
+                        Text(sleepDetailText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer()
+
+                    if store.sleepControlAllowed {
+                        Text("Allowed")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.green)
+                    } else if store.isRequestingSleepPermission {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Grant permission") {
+                            store.requestSleepControlPermission()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+            .padding(14)
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            HStack {
+                if !store.hasAllPermissions {
+                    Button("Not now") {
+                        store.showPermissionsPrompt = false
+                    }
+                }
+                Spacer()
+                if store.hasAllPermissions {
+                    Button("Done") {
+                        store.showPermissionsPrompt = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                } else {
+                    Button(primaryActionTitle) {
+                        store.requestMissingPermissions()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.isRequestingSleepPermission)
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 430)
+        .onAppear {
+            store.refreshPermissions(retryRegistrationIfUnregistered: true)
+            if !store.hasAllPermissions {
+                store.startPermissionPolling()
+            }
+        }
+        .onDisappear {
+            store.stopPermissionPolling()
+        }
+    }
+
+    private var agentDetailText: String {
+        if store.agentRunning {
+            return "The background agent is enabled and ready."
+        }
+        if store.agentNeedsApproval {
+            return "Approve MacUp in System Settings > General > Login Items so it can keep monitoring the lid."
+        }
+        if let error = store.agentError {
+            return error
+        }
+        return "Runs in the background so Keep awake and Keep unlocked work even when this window is closed."
+    }
+
+    private var sleepDetailText: String {
+        if store.sleepControlAllowed {
+            return "MacUp can toggle macOS sleep without asking for your password each time."
+        }
+        if let error = store.sleepPermissionError {
+            return error
+        }
+        return "Adds a scoped sudoers rule for pmset disablesleep so MacUp can keep your Mac awake with the lid closed."
+    }
+
+    private var primaryActionTitle: String {
+        if !store.sleepControlAllowed && !store.agentRunning {
+            return "Grant permissions"
+        }
+        if !store.sleepControlAllowed {
+            return "Grant sleep permission"
+        }
+        return store.agentNeedsApproval ? "Open Login Items" : "Enable background agent"
     }
 }
 
@@ -800,6 +1550,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         store.onStatusChange = { [weak statusBar] in
             statusBar?.update()
         }
+        store.onRequestWindow = { [weak self] in
+            self?.showWindow()
+        }
         statusBar.update()
 
         let shouldLaunchHidden = launchedAsLoginItem() || CommandLine.arguments.contains("--background")
@@ -828,7 +1581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         store?.refreshState()
-        store?.refreshAgentStatus()
+        store?.refreshPermissions(retryRegistrationIfUnregistered: true)
         Task { await store?.refreshControlCenterStatus() }
     }
 
@@ -847,6 +1600,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         store.refreshState()
+        store.maybeShowFirstLaunchPermissionsPrompt()
         Task { await store.refreshControlCenterStatus() }
     }
 
@@ -860,9 +1614,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 @main
 struct MacUpApp {
     static func main() {
+        if CommandLine.arguments.contains("--test") {
+            let ok = runSelfTests()
+            exit(ok ? 0 : 1)
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
         app.run()
+    }
+
+    private static func runSelfTests() -> Bool {
+        let wrappedAmphetamine = """
+            User osbyrne may run the following commands on water:
+                (ALL) ALL
+                (ALL) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a
+                    disablesleep 0
+                (ALL) NOPASSWD: /Library/Mole/mole-admin *
+            """
+        guard MacUpStore.sudoersOutputAllowsSleepControl(wrappedAmphetamine) else { return false }
+
+        let onlyDisable = """
+            User test may run the following commands on host:
+                (ALL) NOPASSWD: /usr/bin/pmset -a disablesleep 1
+            """
+        guard !MacUpStore.sudoersOutputAllowsSleepControl(onlyDisable) else { return false }
+
+        let passwordRequired = """
+            User test may run the following commands on host:
+                (ALL) ALL
+                (ALL) PASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0
+            """
+        guard !MacUpStore.sudoersOutputAllowsSleepControl(passwordRequired) else { return false }
+
+        let nopasswdAll = """
+            User test may run the following commands on host:
+                (ALL) NOPASSWD: ALL
+            """
+        guard MacUpStore.sudoersOutputAllowsSleepControl(nopasswdAll) else { return false }
+
+        let resetToPasswd = """
+            User test may run the following commands on host:
+                (ALL) NOPASSWD: /usr/bin/pmset -a disablesleep 1, PASSWD: /usr/bin/pmset -a disablesleep 0
+            """
+        guard !MacUpStore.sudoersOutputAllowsSleepControl(resetToPasswd) else { return false }
+
+        let separateLines = """
+            User test may run the following commands on host:
+                (root) NOPASSWD: /usr/bin/pmset -a disablesleep 0
+                (root) NOPASSWD: /usr/bin/pmset -a disablesleep 1
+            """
+        guard MacUpStore.sudoersOutputAllowsSleepControl(separateLines) else { return false }
+
+        let generated = MacUpStore.buildSudoersContent(username: "alice_1")
+        guard generated.contains("Cmnd_Alias PMSET_MACUP = /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0"),
+              generated.contains("%admin ALL=(ALL) NOPASSWD: PMSET_MACUP"),
+              generated.contains("alice_1 ALL=(ALL) NOPASSWD: PMSET_MACUP")
+        else { return false }
+
+        let unsafeUser = MacUpStore.buildSudoersContent(username: "bad user;rm -rf /")
+        guard !unsafeUser.contains("bad user") else { return false }
+
+        return true
     }
 }
