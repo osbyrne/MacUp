@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "*.swift"
+      - "*.c"
+      - "agent.plist.in"
+      - "build.zsh"
+      - "bundle.sh"
+      - "Package.swift"
+      - "Package.resolved"
+      - "flake.nix"
+      - "flake.lock"
+      - "packaging/**"
+      - "scripts/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Build & Test macOS App
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build and test lidlock & plist
+        run: zsh build.zsh test
+
+      - name: Build and test MacUp app bundle
+        env:
+          SIGN_IDENTITY: "-"
+        run: zsh build.zsh app
