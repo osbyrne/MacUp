@@ -246,7 +246,12 @@ final class MacUpStore {
         }
 
         if !isAgentProcessAlive() {
-            kickstartAgentIfNeeded()
+            let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+            if launchdAgentNeedsReRegistration(currentVersion: currentVersion) {
+                registerAgentIfNeeded(forceRetry: true)
+            } else {
+                kickstartAgentIfNeeded()
+            }
             for _ in 0..<15 {
                 try? await Task.sleep(for: .milliseconds(50))
                 if isAgentProcessAlive() {
@@ -380,7 +385,7 @@ final class MacUpStore {
         refreshSleepControlPermission()
         if retryRegistrationIfUnregistered {
             let status = agentService.status
-            if status == .notRegistered || status == .notFound {
+            if status == .notRegistered || status == .notFound || (status == .enabled && !isAgentProcessAlive()) {
                 registerAgentIfNeeded(forceRetry: false)
                 return
             }
@@ -424,21 +429,24 @@ final class MacUpStore {
         }
 
         let needsVersionRefresh = (previousVersion != currentVersion) && (status != .requiresApproval)
-        let needsRegistration = forceRetry || status == .notRegistered || status == .notFound || needsVersionRefresh
+        let staleLaunchdJob = (status == .enabled) && launchdAgentNeedsReRegistration(currentVersion: currentVersion)
+        let needsRegistration = forceRetry || status == .notRegistered || status == .notFound || needsVersionRefresh || staleLaunchdJob
         guard needsRegistration else {
             refreshAgentStatus()
             return
         }
 
-        if status == .notRegistered || status == .notFound {
+        if status == .notRegistered || status == .notFound || staleLaunchdJob {
             pruneDeletedLaunchServicesEntries()
         }
 
         do {
-            // The helper changes with the app, so re-register after updates.
-            // If the user disabled it in Login Items, leave it alone unless explicitly retried.
-            if status == .enabled && (needsVersionRefresh || forceRetry) {
+            // The helper changes with the app, so re-register after updates or if launchd
+            // is stuck on a stale bundle version / EX_CONFIG. Booting out the existing
+            // launchd job ensures smd submits a fresh job for the current bundle.
+            if status == .enabled && (needsVersionRefresh || staleLaunchdJob || forceRetry) {
                 try? agentService.unregister()
+                bootoutAgentAndWait()
             }
             try agentService.register()
             defaults.set(currentVersion, forKey: PrefKey.agentVersion)
@@ -609,6 +617,45 @@ final class MacUpStore {
 
     private func kickstartAgentIfNeeded() {
         _ = try? runLaunchctl(["kickstart", "-k", "gui/\(getuid())/\(AgentKey.label)"])
+    }
+
+    private func bootoutAgentAndWait() {
+        let target = "gui/\(getuid())/\(AgentKey.label)"
+        _ = try? runLaunchctl(["bootout", target])
+        for _ in 0..<10 {
+            if runCommandOutput("/bin/launchctl", arguments: ["print", target]) == nil {
+                break
+            }
+            usleep(50_000)
+        }
+    }
+
+    private func launchdAgentNeedsReRegistration(currentVersion: String) -> Bool {
+        let target = "gui/\(getuid())/\(AgentKey.label)"
+        guard let output = runCommandOutput("/bin/launchctl", arguments: ["print", target]) else {
+            return true
+        }
+        return Self.launchctlOutputNeedsReRegistration(output, expectedVersion: currentVersion)
+    }
+
+    nonisolated static func launchctlOutputNeedsReRegistration(_ output: String, expectedVersion: String) -> Bool {
+        for rawLine in output.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("parent bundle version = ") {
+                let version = String(line.dropFirst("parent bundle version = ".count))
+                    .trimmingCharacters(in: .whitespaces)
+                if !expectedVersion.isEmpty && version != expectedVersion {
+                    return true
+                }
+            }
+            if line == "job state = spawn failed" {
+                return true
+            }
+            if line.hasPrefix("last exit code = ") && (line.contains("EX_CONFIG") || line.hasPrefix("last exit code = 78")) {
+                return true
+            }
+        }
+        return false
     }
 
     private func checkSleepControlPermission() -> Bool {
@@ -1662,6 +1709,44 @@ struct MacUpApp {
 
         let unsafeUser = MacUpStore.buildSudoersContent(username: "bad user;rm -rf /")
         guard !unsafeUser.contains("bad user") else { return false }
+
+        let healthyLaunchctl = """
+            gui/501/com.osbyrne.macup.agent = {
+                state = running
+                parent bundle identifier = com.osbyrne.macup
+                parent bundle version = 1.7.0
+                last exit code = (never exited)
+                job state = running
+            }
+            """
+        guard !MacUpStore.launchctlOutputNeedsReRegistration(healthyLaunchctl, expectedVersion: "1.7.0") else {
+            return false
+        }
+
+        let staleVersionLaunchctl = """
+            gui/501/com.osbyrne.macup.agent = {
+                state = running
+                parent bundle identifier = com.osbyrne.macup
+                parent bundle version = 1.5.1
+                job state = running
+            }
+            """
+        guard MacUpStore.launchctlOutputNeedsReRegistration(staleVersionLaunchctl, expectedVersion: "1.7.0") else {
+            return false
+        }
+
+        let exConfigLaunchctl = """
+            gui/501/com.osbyrne.macup.agent = {
+                state = spawn scheduled
+                parent bundle identifier = com.osbyrne.macup
+                parent bundle version = 1.7.0
+                last exit code = 78: EX_CONFIG
+                job state = spawn failed
+            }
+            """
+        guard MacUpStore.launchctlOutputNeedsReRegistration(exConfigLaunchctl, expectedVersion: "1.7.0") else {
+            return false
+        }
 
         return true
     }
