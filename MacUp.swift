@@ -1129,49 +1129,15 @@ struct MacUpView: View {
     }
 
     private var explanationSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("What happens when toggled")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 10) {
-                ExplanationRow(
-                    symbol: "cup.and.saucer.fill",
-                    color: .accentColor,
-                    title: "Keep awake",
-                    detail: "Closing the lid locks the screen by default while background tasks continue."
-                )
-
-                Divider()
-
-                ExplanationRow(
-                    symbol: "lock.open.fill",
-                    color: .orange,
-                    title: "Keep unlocked",
-                    detail: "Skips the lid lock so background tasks continue with the lid closed, while the display still sleeps. Manual locks and macOS security policies still apply."
-                )
-
-                Divider()
-
-                ExplanationRow(
-                    symbol: "battery.25percent",
-                    color: .orange,
-                    title: "Battery protection",
-                    detail: "Both controls turn off at 10% on battery. Turn them off before putting your Mac in a bag."
-                )
-
-                Divider()
-
-                ExplanationRow(
-                    symbol: "moon.zzz.fill",
-                    color: .secondary,
-                    title: "When Keep awake is off",
-                    detail: "Keep unlocked turns off and normal sleep resumes."
-                )
-            }
-            .padding(14)
-            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
+        ExplanationRow(
+            symbol: "battery.25percent",
+            color: .orange,
+            title: "Battery protection",
+            detail: "Both controls turn off at 10% on battery. Turn them off before putting your Mac in a bag."
+        )
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var placementSection: some View {
@@ -1191,24 +1157,15 @@ struct MacUpView: View {
                         )
                     }
 
-                    Button {
-                        store.addToControlCenter()
-                    } label: {
-                        Label("Add to Control Center", systemImage: "switch.2")
+                    if !store.hasAllControlsInControlCenter {
+                        Button {
+                            store.addToControlCenter()
+                        } label: {
+                            Label("Add to Control Center", systemImage: "switch.2")
+                        }
                     }
 
                     Spacer()
-                }
-
-                if store.showInMenuBar {
-                    Label(
-                        store.showInMenuBarOnlyWhenActive && !(store.isAwake || store.isUnlocked)
-                            ? "Menu bar icon enabled (will appear while MacUp is active)."
-                            : "Menu bar icon is enabled.",
-                        systemImage: "checkmark.circle.fill"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 }
 
                 if store.hasAllControlsInControlCenter {

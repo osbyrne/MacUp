@@ -8,7 +8,7 @@ if [[ -n "${APP_OUT:-}" ]]; then
 else
   APP="$(mktemp -d "$TMP_ROOT/macup-app.XXXXXX")/MacUp.app"
 fi
-VERSION=${VERSION:-1.6.0}
+VERSION=${VERSION:-1.6.1}
 ARCH=$(uname -m)
 IDENTITY=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning \
   | awk -F'"' '/Apple Development/ { print $2; exit }')}
@@ -144,12 +144,24 @@ xcrun swiftc -target "$ARCH-apple-macos26.0" -swift-version 6 -O -wmo -parse-as-
   -Xfrontend -const-gather-protocols-file -Xfrontend "$OBJ/protocols.json"
 print -r -- "$SRC" > "$OBJ/sources.txt"
 print -r -- "$OBJ/MacUpControls.swiftconstvalues" > "$OBJ/constvals.txt"
-xcrun appintentsmetadataprocessor --force --deployment-aware-processing \
+if ! xcrun appintentsmetadataprocessor --force --deployment-aware-processing \
   --output "$EXT/Contents/Resources" --toolchain-dir "$TOOLCHAIN" --module-name MacUpControls \
   --sdk-root "$(xcrun --show-sdk-path)" --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
   --platform-family macOS --deployment-target 26.0 --target-triple "$ARCH-apple-macos26.0" \
   --source-file-list "$OBJ/sources.txt" --swift-const-vals-list "$OBJ/constvals.txt" \
-  --binary-file "$EXT/Contents/MacOS/MacUpControls" 2>&1 | { rg -v ' appintentsmetadataprocessor\[' || true; }
+  --binary-file "$EXT/Contents/MacOS/MacUpControls" >"$OBJ/appintents.log" 2>&1; then
+  cat "$OBJ/appintents.log" >&2
+  exit 1
+fi
+/usr/bin/grep -v ' appintentsmetadataprocessor\[' "$OBJ/appintents.log" || true
+ACTIONS_DATA="$EXT/Contents/Resources/Metadata.appintents/extract.actionsdata"
+if [[ ! -s "$ACTIONS_DATA" ]] \
+  || ! /usr/bin/grep -q '"SetAwake"' "$ACTIONS_DATA" \
+  || ! /usr/bin/grep -q '"SetUnlocked"' "$ACTIONS_DATA"; then
+  print -u2 "App Intents metadata missing or incomplete at $ACTIONS_DATA"
+  cat "$OBJ/appintents.log" >&2
+  exit 1
+fi
 
 cat > "$EXT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

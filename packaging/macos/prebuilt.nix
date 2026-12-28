@@ -22,6 +22,7 @@ stdenvNoCC.mkDerivation rec {
     mkdir -p "$out/Applications" "$out/bin"
     test -x MacUp.app/Contents/MacOS/MacUp
     test -x MacUp.app/Contents/MacOS/lidlock
+    test -s MacUp.app/Contents/PlugIns/MacUpControls.appex/Contents/Resources/Metadata.appintents/extract.actionsdata
     cp -R MacUp.app "$out/Applications/"
     ln -s ../Applications/MacUp.app/Contents/MacOS/MacUp "$out/bin/MacUp"
   '';

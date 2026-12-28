@@ -40,6 +40,7 @@ case "${1:-}" in
   app)
     APP_OUT=${APP_OUT:-"$(mktemp -d "$TMP_ROOT/macup-app.XXXXXX")/MacUp.app"}
     APP_OUT="$APP_OUT" zsh bundle.sh
+    test -s "$APP_OUT/Contents/PlugIns/MacUpControls.appex/Contents/Resources/Metadata.appintents/extract.actionsdata"
     codesign --verify --deep --strict "$APP_OUT"
     "$APP_OUT/Contents/MacOS/MacUp" --test
     ;;
