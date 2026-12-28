@@ -47,22 +47,6 @@ const styles = stylex.create({
     height: "100%",
     display: "block",
   },
-  badge: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "8px",
-    padding: "6px 14px",
-    borderRadius: "999px",
-    fontSize: "13px",
-    fontWeight: 600,
-    color: "var(--badge-text)",
-    backgroundColor: "var(--surface-glass)",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: "var(--surface-border)",
-    backdropFilter: "blur(16px)",
-    boxShadow: "var(--badge-shadow)",
-  },
   title: {
     fontSize: "clamp(2.5rem, 6vw, 3.75rem)",
     fontWeight: 700,
@@ -533,10 +517,6 @@ const FEATURES = [
     title: "10% Battery Safety Cutoff",
     body: "Automatically restores normal sleep and locking at 10% battery or below and stays off until you turn it back on.",
   },
-  {
-    title: "Lightweight C LaunchAgent",
-    body: "A tiny native IOKit daemon communicates with Control Center over Darwin notifications with negligible CPU and memory overhead.",
-  },
 ];
 
 interface ReleaseInfo {
@@ -618,7 +598,6 @@ export function App() {
                 {...stylex.props(styles.iconImg)}
               />
             </div>
-            <span {...stylex.props(styles.badge)}>macOS 26 Control Center Utility</span>
             <h1 {...stylex.props(styles.title)}>MacUp</h1>
             <p {...stylex.props(styles.subtitle)}>let your agents work with the lid closed</p>
 
@@ -672,7 +651,7 @@ export function App() {
                 src="/screenshots/macup-app.png"
                 alt="MacUp window showing the Keep awake and Keep unlocked toggles"
                 width={460}
-                height={792}
+                height={798}
                 loading="lazy"
                 {...stylex.props(styles.appScreenshot)}
               />
