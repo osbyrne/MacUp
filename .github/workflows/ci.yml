@@ -36,10 +36,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
       - name: Build and test lidlock & plist
-        run: zsh build.zsh test
+        run: nix run .#test
 
       - name: Build and test MacUp app bundle
         env:
           SIGN_IDENTITY: "-"
-        run: zsh build.zsh app
+        run: nix run .#app
