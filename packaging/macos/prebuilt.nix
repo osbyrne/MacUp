@@ -6,10 +6,10 @@
 }:
 stdenvNoCC.mkDerivation rec {
   pname = "macup";
-  version = "1.6.0";
+  version = "1.6.1";
   src = fetchurl {
     url = "https://github.com/osbyrne/MacUp/releases/download/v${version}/MacUp.dmg";
-    sha256 = "4a52d052291656ccde2706412536c8cc111eec763a4d29655ded966faddb2e6b";
+    sha256 = "785a59997188995314d3f798335a44253fcaf688d96753c366e1c538d4a4b91b";
   };
 
   # Release images use APFS. Extract only the signed app, skipping the Applications link.
