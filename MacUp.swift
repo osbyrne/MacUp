@@ -47,7 +47,7 @@ private enum AgentKey {
 @MainActor
 @Observable
 final class MacUpStore {
-    private let updater = MacAppUpdater(repository: "osbyrne/MacUp", diskImage: "MacUp.dmg")
+    private let updater = AppUpdater(repository: "osbyrne/MacUp", diskImage: "MacUp.dmg")
     private(set) var updateStatus: UpdateStatus?
     private(set) var updateMessage = "MacUp " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
     private(set) var updateBusy = false
@@ -61,13 +61,12 @@ final class MacUpStore {
         Task { [updater] in
             defer { updateBusy = false }
             do {
-                let status = try await Task.detached {
-                    try updater.check(approvedVersion: version)
-                }.value
-                if version != nil {
+                if let version {
+                    try await Task.detached { try updater.install(approvedVersion: version) }.value
                     NSApp.terminate(nil)
                     return
                 }
+                let status = try await Task.detached { try updater.check() }.value
                 updateStatus = status
                 switch status.action {
                 case .restart(let latest):
@@ -89,7 +88,7 @@ final class MacUpStore {
 
     func openStoreUpdates() {
         do {
-            try MacAppUpdater.openStoreUpdates()
+            try AppUpdater.openStoreUpdates()
         } catch {
             updateMessage = error.localizedDescription
         }

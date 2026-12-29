@@ -1,12 +1,12 @@
 {
-  "originHash" : "279ae0e4a07aaf981b8e24439814cbdc1011eac177033a0b3c97a08e0fad986f",
+  "originHash" : "b99cdd1c2d8127419e6fa6331a451c79cfcfb9a2832d973fc0735f6f27d1e5d4",
   "pins" : [
     {
       "identity" : "mac-app-updater",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/osbyrne/mac-app-updater.git",
       "state" : {
-        "revision" : "0c6c3ff676800a56ad4e07527d7d930244d2eedc"
+        "revision" : "5fa5fd76d14abc494c842c668937f84d58614c05"
       }
     }
   ],
