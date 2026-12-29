@@ -28,6 +28,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  web:
+    name: Web Typecheck & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Build landing page
+        run: bun run build
+
   macos:
     name: Build & Test macOS App
     runs-on: macos-26
