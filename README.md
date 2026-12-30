@@ -15,7 +15,7 @@ At 10% or less on battery, both **Keep awake** and **Keep unlocked** turn off an
 
 ## App updates
 
-Choose **Check for updates** in the window or menu bar. MacUp imports [MacAppUpdater](https://github.com/osbyrne/app-updater) through Swift Package Manager and bundles the Rust library from that same revision. A store-managed installation opens Nix App Store. Standalone installations check the latest GitHub release. The app verifies the GitHub SHA-256 digest and `MacUp.dmg.sig` against the Ed25519 public key bundled from `update-ed25519.pub` before mounting the image. The release workflow signs the final disk image using the repository’s `MAC_APP_UPDATE_KEY` secret. Older builds without this key need a one-time manual upgrade. Apple’s first-launch checks still apply.
+Choose **Check for updates** in the window or menu bar. MacUp imports [AppUpdater](https://github.com/osbyrne/app-updater) through Swift Package Manager and bundles the Rust library from that same revision. A store-managed installation opens Nix App Store. Standalone installations check the latest GitHub release. The app verifies the GitHub SHA-256 digest and `MacUp.dmg.sig` against the Ed25519 public key bundled from `update-ed25519.pub` before mounting the image. The release workflow signs the final disk image using the repository’s `MAC_APP_UPDATE_KEY` secret. Older builds without this key need a one-time manual upgrade. Apple’s first-launch checks still apply.
 
 The updater replaces the app and its Control Center extension, and the next launch re-registers the bundled LidLock agent. The login agent itself is managed by the app; there is no separately installed helper to update.
 

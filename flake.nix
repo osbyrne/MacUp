@@ -92,7 +92,7 @@
           in
           {
             inherit macup;
-            mac-app-updater = updater.packages.${system}.default;
+            app-updater = updater.packages.${system}.default;
             default = macup;
             default-bin = macup;
           }

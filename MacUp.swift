@@ -1,6 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
-import MacAppUpdater
+import AppUpdater
 import Observation
 import ServiceManagement
 import SwiftUI
