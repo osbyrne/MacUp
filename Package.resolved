@@ -1,13 +1,13 @@
 {
-  "originHash" : "69db30bfb693bab7065040575fa7611eddd74b94cc0b59419077eee0e11baa4b",
+  "originHash" : "ce8b5e93dec84bc14737151106586b100deae97908fa3efee5e5c6268d057f9b",
   "pins" : [
     {
       "identity" : "app-updater",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/osbyrne/app-updater.git",
       "state" : {
-        "revision" : "c0c19e9453799e0201823977aef87b68996c76a0",
-        "version" : "1.0.0"
+        "revision" : "1fb58379ee7d807a98fa7a713ea4a2ebb4faf42a",
+        "version" : "1.1.0"
       }
     }
   ],
