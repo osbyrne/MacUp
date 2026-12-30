@@ -10,7 +10,7 @@ const handleRequest = (request: Request, env: Env) =>
   Effect.gen(function* () {
     const url = new URL(request.url);
 
-    if (url.pathname === "/api/health") {
+    if (url.pathname === "/macup/api/health") {
       return Response.json({
         app: "MacUp",
         status: "ok",

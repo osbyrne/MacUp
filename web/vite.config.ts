@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import stylex from "@stylexjs/unplugin";
 
 export default defineConfig({
+  base: "/macup/",
   plugins: [
     stylex.vite({
       useCSSLayers: true,
@@ -10,7 +11,7 @@ export default defineConfig({
     react(),
   ],
   build: {
-    outDir: "dist",
+    outDir: "dist/macup",
     emptyOutDir: true,
   },
 });

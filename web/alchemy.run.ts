@@ -13,15 +13,23 @@ export default Alchemy.Stack(
     state: isCI ? Cloudflare.state() : Alchemy.localState(),
   },
   Effect.gen(function* () {
+    const stage = yield* Alchemy.Stage;
     const worker = yield* Cloudflare.Workers.Worker("MacUp", {
-      name: "macup",
+      name: stage === "prod" ? "macup" : `macup-${stage}`,
+      workersDev: stage !== "prod",
+      routes:
+        stage === "prod"
+          ? [
+              { pattern: "osbyrne.me/macup", zoneId: "0cb5a43c6c2deaef9350d35778c30df4" },
+              { pattern: "osbyrne.me/macup/*", zoneId: "0cb5a43c6c2deaef9350d35778c30df4" },
+            ]
+          : [],
       main: "./worker/index.ts",
       assets: "./dist",
-      workersDev: true,
     });
 
     return {
-      url: worker.url,
+      url: stage === "prod" ? "https://osbyrne.me/macup/" : worker.url,
     };
   }),
 );

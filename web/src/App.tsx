@@ -274,7 +274,7 @@ const styles = stylex.create({
 
 const DOWNLOAD_URL = "https://github.com/osbyrne/MacUp/releases/latest/download/MacUp.dmg";
 const NIX_APP_STORE_URL = "nix-app-store://install?flake=github%3Aosbyrne%2FMacUp&name=MacUp";
-const NIX_APP_STORE_SITE_URL = "https://nixappstore.osbyrne.workers.dev/";
+const NIX_APP_STORE_SITE_URL = "https://osbyrne.me/nixappstore/";
 const LATEST_RELEASE_API = "https://api.github.com/repos/osbyrne/MacUp/releases/latest";
 
 interface Star {
@@ -593,7 +593,7 @@ export function App() {
           <section {...stylex.props(styles.hero)}>
             <div {...stylex.props(styles.iconWrap)}>
               <img
-                src="/app-icon.png"
+                src="/macup/app-icon.png"
                 alt="MacUp Liquid Glass app icon"
                 {...stylex.props(styles.iconImg)}
               />
@@ -625,7 +625,7 @@ export function App() {
               <div {...stylex.props(styles.nixGroup)}>
                 <a href={NIX_APP_STORE_URL} {...stylex.props(styles.nixButton)}>
                   <img
-                    src="/nix-app-store-icon.png"
+                    src="/macup/nix-app-store-icon.png"
                     alt=""
                     width={22}
                     height={22}
@@ -648,7 +648,7 @@ export function App() {
           <section {...stylex.props(styles.screenshots)} aria-label="MacUp screenshots">
             <figure {...stylex.props(styles.screenshotItem)}>
               <img
-                src="/screenshots/macup-app.png"
+                src="/macup/screenshots/macup-app.png"
                 alt="MacUp window showing the Keep awake and Keep unlocked toggles"
                 width={460}
                 height={798}
@@ -659,7 +659,7 @@ export function App() {
             </figure>
             <figure {...stylex.props(styles.screenshotItem)}>
               <img
-                src="/screenshots/macup-control-center.png"
+                src="/macup/screenshots/macup-control-center.png"
                 alt="MacUp Keep awake and Keep unlocked controls in macOS Control Center"
                 width={584}
                 height={432}
@@ -694,7 +694,7 @@ export function App() {
           >
             <img
               {...stylex.props(styles.authorAvatar)}
-              src="/avatar.jpg"
+              src="/macup/avatar.jpg"
               alt=""
               width={20}
               height={20}
