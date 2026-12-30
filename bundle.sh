@@ -29,7 +29,7 @@ if command -v nix >/dev/null 2>&1; then
   cp "$UPDATER_PKG/lib/libmac_app_updater.dylib" "$UPDATER"
   chmod u+w "$UPDATER"
 else
-  .build/checkouts/mac-app-updater/build-library.sh "$UPDATER"
+  .build/checkouts/app-updater/build-library.sh "$UPDATER"
 fi
 codesign --force --sign "$IDENTITY" "$UPDATER"
 

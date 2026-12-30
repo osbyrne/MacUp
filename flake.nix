@@ -8,7 +8,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     updater = {
-      url = "github:osbyrne/mac-app-updater";
+      url = "github:osbyrne/app-updater";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
