@@ -89,10 +89,14 @@
         pkgs.lib.optionalAttrs (system == "aarch64-darwin") (
           let
             macup = pkgs.callPackage ./packaging/macos/prebuilt.nix { };
+            updaterDist = updater.packages.${system}.app-updater-dist;
           in
           {
             inherit macup;
-            app-updater = updater.packages.${system}.default;
+            # Consume the versioned distribution boundary, not app-updater's
+            # internal default package or build glue.
+            app-updater = updaterDist;
+            app-updater-dist = updaterDist;
             default = macup;
             default-bin = macup;
           }

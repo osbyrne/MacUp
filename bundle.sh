@@ -24,13 +24,21 @@ clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework IOKit lidlo
 codesign --force --sign "$IDENTITY" "$APP/Contents/MacOS/lidlock"
 UPDATER="$APP/Contents/Frameworks/libapp_updater.dylib"
 mkdir -p "$APP/Contents/Frameworks"
-if command -v nix >/dev/null 2>&1; then
-  UPDATER_PKG=$(nix build --no-link --print-out-paths .#app-updater)
-  cp "$UPDATER_PKG/lib/libapp_updater.dylib" "$UPDATER"
-  chmod u+w "$UPDATER"
-else
-  .build/checkouts/app-updater/build-library.sh "$UPDATER"
+# The updater is a versioned distribution boundary. Consume the named
+# app-updater-dist output and its manifest; never invoke app-updater's
+# internal build scripts or rebuild its sources here.
+if ! command -v nix >/dev/null 2>&1; then
+  print -u2 "Nix is required to obtain the app-updater distribution."
+  exit 1
 fi
+UPDATER_DIST=$(nix build --no-link --print-out-paths .#app-updater-dist)
+UPDATER_LIBRARY_REL=$(/usr/bin/plutil -extract artifacts.library.path raw -o - "$UPDATER_DIST/share/app-updater/manifest.json")
+if [[ -z "$UPDATER_LIBRARY_REL" || "$UPDATER_LIBRARY_REL" == /* || "$UPDATER_LIBRARY_REL" == *..* ]]; then
+  print -u2 "Invalid app-updater library path in manifest: $UPDATER_LIBRARY_REL"
+  exit 1
+fi
+cp "$UPDATER_DIST/$UPDATER_LIBRARY_REL" "$UPDATER"
+chmod u+w "$UPDATER"
 codesign --force --sign "$IDENTITY" "$UPDATER"
 
 ICON=$WORK_DIR/AppIcon.icon
