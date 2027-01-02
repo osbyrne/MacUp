@@ -1,5 +1,6 @@
 #include <notify.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <dlfcn.h>
@@ -67,7 +68,66 @@ static int shouldLockLid(int awake, int unlocked, int closed, int lidLocked) {
 }
 
 static int shouldKeepDisplayAwake(int unlocked, int closed) {
-    return unlocked && !closed;
+    (void)closed;
+    return unlocked;
+}
+
+static int shouldDimBuiltinDisplay(int unlocked, int closed) {
+    return unlocked && closed;
+}
+
+typedef struct {
+    int dimmed;
+    CGDirectDisplayID displayID;
+    float savedBrightness;
+} BrightnessState;
+
+static int (*getBrightnessFn)(CGDirectDisplayID, float *) = NULL;
+static int (*setBrightnessFn)(CGDirectDisplayID, float) = NULL;
+static int displayServicesLoaded = 0;
+
+static void loadDisplayServices(void) {
+    if (displayServicesLoaded) return;
+    displayServicesLoaded = 1;
+    void *lib = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY);
+    if (!lib) return;
+    getBrightnessFn = dlsym(lib, "DisplayServicesGetBrightness");
+    setBrightnessFn = dlsym(lib, "DisplayServicesSetBrightness");
+}
+
+static int findBuiltinDisplay(CGDirectDisplayID *out) {
+    CGDirectDisplayID ids[16];
+    uint32_t count = 0;
+    if (CGGetOnlineDisplayList(16, ids, &count) != kCGErrorSuccess) return 0;
+    for (uint32_t i = 0; i < count; i++) {
+        if (CGDisplayIsBuiltin(ids[i])) {
+            *out = ids[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void setBuiltinDimmed(int wantDim, BrightnessState *state) {
+    loadDisplayServices();
+    if (wantDim) {
+        if (state->dimmed || !getBrightnessFn || !setBrightnessFn) return;
+        CGDirectDisplayID builtin = 0;
+        if (!findBuiltinDisplay(&builtin)) return;
+        float current = 0.0f;
+        if (getBrightnessFn(builtin, &current) != 0 || current <= 0.0f) return;
+        if (setBrightnessFn(builtin, 0.0f) == 0) {
+            state->dimmed = 1;
+            state->displayID = builtin;
+            state->savedBrightness = current;
+        }
+    } else if (state->dimmed) {
+        if (setBrightnessFn && state->savedBrightness > 0.0f) {
+            setBrightnessFn(state->displayID, state->savedBrightness);
+        }
+        state->dimmed = 0;
+        state->savedBrightness = 0.0f;
+    }
 }
 
 static void setDisplayAwake(int keepDisplayAwake, IOPMAssertionID *assertion) {
@@ -136,13 +196,15 @@ static int monitor(void) {
     notify_post("com.osbyrne.macup.unlock.state");
     notify_post("com.osbyrne.macup.pid");
     ModeState mode = {0, 0};
-    int lidLocked = 0, displaySlept = 0, tick = 0;
+    int lidLocked = 0, tick = 0;
     IOPMAssertionID displayAssertion = kIOPMNullAssertionID;
+    BrightnessState brightness = {0, 0, 0.0f};
     int startup = readPref(CFSTR("activateAtStartup"));
     while (!stopping) {
         int enable, disable, enableUnlock, disableUnlock;
         if (notify_check(on,&enable) || notify_check(off,&disable) ||
             notify_check(unlockOn,&enableUnlock) || notify_check(unlockOff,&disableUnlock)) {
+            setBuiltinDimmed(0, &brightness);
             setDisplayAwake(0, &displayAssertion);
             return 1;
         }
@@ -161,6 +223,7 @@ static int monitor(void) {
             ModeState desired = nextMode(mode, ac, percent, enable, disable, enableUnlock, disableUnlock);
             int closedNow = readValue(root,CFSTR("AppleClamshellState"));
             if (closedNow < 0) {
+                setBuiltinDimmed(0, &brightness);
                 setDisplayAwake(0, &displayAssertion);
                 return 1;
             }
@@ -172,6 +235,7 @@ static int monitor(void) {
             }
             int current = readValue(root,CFSTR("SleepDisabled"));
             if (current < 0) {
+                setBuiltinDimmed(0, &brightness);
                 setDisplayAwake(0, &displayAssertion);
                 notify_set_state(agentPid, 0);
                 notify_post("com.osbyrne.macup.pid");
@@ -179,6 +243,7 @@ static int monitor(void) {
             }
             if (current != desired.awake) {
                 if (power(desired.awake) || readValue(root,CFSTR("SleepDisabled")) != desired.awake) {
+                    setBuiltinDimmed(0, &brightness);
                     setDisplayAwake(0, &displayAssertion);
                     if (desired.awake == 1 && current == 0) {
                         desired.awake = 0;
@@ -201,39 +266,41 @@ static int monitor(void) {
             if (unlockChanged || enableUnlock || disableUnlock || awakeChanged) {
                 notify_post("com.osbyrne.macup.unlock.state");
             }
-            if (!mode.awake) lidLocked = displaySlept = 0;
+            if (!mode.awake) {
+                lidLocked = 0;
+                setBuiltinDimmed(0, &brightness);
+            }
         }
         if (mode.awake) {
             int closed = readValue(root,CFSTR("AppleClamshellState"));
             if (closed < 0) {
+                setBuiltinDimmed(0, &brightness);
                 setDisplayAwake(0, &displayAssertion);
                 return 1;
             }
             if (!closed) {
                 lidLocked = 0;
-                displaySlept = 0;
+                setBuiltinDimmed(0, &brightness);
             } else {
                 if (shouldLockLid(mode.awake, mode.unlocked, closed, lidLocked)) {
+                    // Restore saved brightness before sleeping so the panel
+                    // wakes cleanly when the user later reopens the lid.
+                    setBuiltinDimmed(0, &brightness);
                     lock();
                     setDisplayAwake(0, &displayAssertion);
                     run((char *[]){"/usr/bin/pmset","displaysleepnow",NULL});
                     lidLocked = 1;
-                    displaySlept = 1;
-                } else if (mode.unlocked && !displaySlept) {
-                    // Keep unlocked keeps the session alive, but the panel
-                    // should not stay lit (or attract attention) in a bag.
-                    // Drop the lid-open assertion before asking for sleep.
-                    setDisplayAwake(0, &displayAssertion);
-                    run((char *[]){"/usr/bin/pmset","displaysleepnow",NULL});
-                    displaySlept = 1;
+                } else if (shouldDimBuiltinDisplay(mode.unlocked, closed)) {
+                    // Keep unlocked keeps the display awake for computer-use
+                    // agents, while dimming the built-in backlight to 0.
+                    setBuiltinDimmed(1, &brightness);
                 }
             }
-            // An assertion taken while the lid was open must not keep the
-            // internal panel awake after the lid closes.
             setDisplayAwake(shouldKeepDisplayAwake(mode.unlocked, closed), &displayAssertion);
         }
         usleep(250000);
     }
+    setBuiltinDimmed(0, &brightness);
     setDisplayAwake(0, &displayAssertion);
     notify_set_state(state, 0);
     notify_set_state(unlockState, 0);
@@ -287,10 +354,17 @@ static int runTests(void) {
     if (shouldLockLid(0, 0, 1, 0)) return 1;
     if (shouldLockLid(1, 0, 0, 0)) return 1;
 
-    // The display assertion must not survive a closed lid
+    // Keep unlocked keeps the display awake even with the lid closed
     if (!shouldKeepDisplayAwake(1, 0)) return 1;
-    if (shouldKeepDisplayAwake(1, 1)) return 1;
+    if (!shouldKeepDisplayAwake(1, 1)) return 1;
     if (shouldKeepDisplayAwake(0, 0)) return 1;
+    if (shouldKeepDisplayAwake(0, 1)) return 1;
+
+    // Built-in panel is dimmed to 0 only when Keep unlocked and lid is closed
+    if (!shouldDimBuiltinDisplay(1, 1)) return 1;
+    if (shouldDimBuiltinDisplay(1, 0)) return 1;
+    if (shouldDimBuiltinDisplay(0, 1)) return 1;
+    if (shouldDimBuiltinDisplay(0, 0)) return 1;
 
     return 0;
 }

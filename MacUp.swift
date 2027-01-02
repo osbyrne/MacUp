@@ -44,6 +44,13 @@ private enum AgentKey {
     ]
 }
 
+enum ScreenLockStatus: Equatable {
+    case off
+    case immediate
+    case delayed(seconds: Int)
+    case unknown
+}
+
 @MainActor
 @Observable
 final class MacUpStore {
@@ -109,6 +116,7 @@ final class MacUpStore {
     private(set) var sleepControlAllowed = false
     private(set) var sleepPermissionError: String?
     private(set) var isRequestingSleepPermission = false
+    private(set) var screenLockStatus: ScreenLockStatus = .unknown
     var showPermissionsPrompt = false
 
     var hasAllPermissions: Bool {
@@ -169,6 +177,7 @@ final class MacUpStore {
         refreshState()
         migrateLegacyAgent()
         refreshSleepControlPermission()
+        refreshScreenLockStatus()
         registerAgentIfNeeded()
         Task { await refreshControlCenterStatus() }
     }
@@ -382,6 +391,7 @@ final class MacUpStore {
 
     func refreshPermissions(retryRegistrationIfUnregistered: Bool = false) {
         refreshSleepControlPermission()
+        refreshScreenLockStatus()
         if retryRegistrationIfUnregistered {
             let status = agentService.status
             if status == .notRegistered || status == .notFound || (status == .enabled && !isAgentProcessAlive()) {
@@ -516,6 +526,43 @@ final class MacUpStore {
         if sleepControlAllowed {
             sleepPermissionError = nil
         }
+    }
+
+    func refreshScreenLockStatus() {
+        guard let output = runCommandOutput(
+            "/usr/sbin/sysadminctl",
+            arguments: ["-screenLock", "status"],
+            includeStderr: true
+        ) else {
+            screenLockStatus = .unknown
+            return
+        }
+        screenLockStatus = Self.parseScreenLockStatus(output)
+    }
+
+    func openLockScreenSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    nonisolated static func parseScreenLockStatus(_ output: String) -> ScreenLockStatus {
+        let lower = output.lowercased()
+        if lower.contains("screenlock is off") {
+            return .off
+        }
+        if lower.contains("screenlock delay is immediate") {
+            return .immediate
+        }
+        if let range = lower.range(of: "screenlock delay is ") {
+            let tail = lower[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            if let token = tail.split(whereSeparator: \.isWhitespace).first,
+               let seconds = Int(token)
+            {
+                return seconds == 0 ? .immediate : .delayed(seconds: seconds)
+            }
+        }
+        return .unknown
     }
 
     func requestSleepControlPermission() {
@@ -840,16 +887,20 @@ final class MacUpStore {
         }
     }
 
-    private func runCommandOutput(_ executablePath: String, arguments: [String]) -> String? {
+    private func runCommandOutput(
+        _ executablePath: String,
+        arguments: [String],
+        includeStderr: Bool = false
+    ) -> String? {
         let task = Process()
-        let stdout = Pipe()
+        let pipe = Pipe()
         task.executableURL = URL(fileURLWithPath: executablePath)
         task.arguments = arguments
-        task.standardOutput = stdout
-        task.standardError = FileHandle.nullDevice
+        task.standardOutput = pipe
+        task.standardError = includeStderr ? pipe : FileHandle.nullDevice
         do {
             try task.run()
-            let data = stdout.fileHandleForReading.readDataToEndOfFile()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             task.waitUntilExit()
             guard task.terminationStatus == 0 else { return nil }
             return String(data: data, encoding: .utf8)
@@ -1152,6 +1203,23 @@ struct MacUpView: View {
                 .labelsHidden()
                 .tint(.orange)
                 .disabled(store.isToggling)
+            }
+
+            if store.screenLockStatus == .immediate {
+                HStack(alignment: .center, spacing: 8) {
+                    Label(
+                        "macOS locks immediately when the display turns off or the lid closes. Change Require password in Lock Screen settings if your Mac still locks.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Lock Screen") {
+                        store.openLockScreenSettings()
+                    }
+                    .controlSize(.small)
+                }
             }
 
             if let error = store.statusError {
@@ -1744,6 +1812,22 @@ struct MacUpApp {
             }
             """
         guard MacUpStore.launchctlOutputNeedsReRegistration(exConfigLaunchctl, expectedVersion: "1.7.0") else {
+            return false
+        }
+
+        guard MacUpStore.parseScreenLockStatus("2027-01-02 01:08:36 sysadminctl[1:2] screenLock delay is immediate") == .immediate else {
+            return false
+        }
+        guard MacUpStore.parseScreenLockStatus("sysadminctl[1:2] screenLock is off") == .off else {
+            return false
+        }
+        guard MacUpStore.parseScreenLockStatus("sysadminctl[1:2] screenLock delay is 300 seconds") == .delayed(seconds: 300) else {
+            return false
+        }
+        guard MacUpStore.parseScreenLockStatus("sysadminctl[1:2] screenLock delay is 0 seconds") == .immediate else {
+            return false
+        }
+        guard MacUpStore.parseScreenLockStatus("unexpected output") == .unknown else {
             return false
         }
 

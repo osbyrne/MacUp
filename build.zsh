@@ -25,7 +25,7 @@ build_and_test_lidlock() {
   local tmp_dir
   tmp_dir=$(mktemp -d "$TMP_ROOT/macup-test.XXXXXX")
   {
-    clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework IOKit lidlock.c -o "$tmp_dir/lidlock"
+    clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework CoreGraphics -framework IOKit lidlock.c -o "$tmp_dir/lidlock"
     "$tmp_dir/lidlock" --test
   } always {
     rm -rf "$tmp_dir"

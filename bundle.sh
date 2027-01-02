@@ -20,7 +20,7 @@ cp update-ed25519.pub "$APP/Contents/Resources/"
 cp agent.plist.in "$APP/Contents/Library/LaunchAgents/com.osbyrne.macup.agent.plist"
 swift build -c release --product MacUp
 cp "$(swift build -c release --show-bin-path)/MacUp" "$APP/Contents/MacOS/MacUp"
-clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework IOKit lidlock.c -o "$APP/Contents/MacOS/lidlock"
+clang -Wall -Wextra -Werror -O2 -framework CoreFoundation -framework CoreGraphics -framework IOKit lidlock.c -o "$APP/Contents/MacOS/lidlock"
 codesign --force --sign "$IDENTITY" "$APP/Contents/MacOS/lidlock"
 UPDATER="$APP/Contents/Frameworks/libapp_updater.dylib"
 mkdir -p "$APP/Contents/Frameworks"
