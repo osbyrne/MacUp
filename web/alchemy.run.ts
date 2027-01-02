@@ -17,19 +17,21 @@ export default Alchemy.Stack(
     const worker = yield* Cloudflare.Workers.Worker("MacUp", {
       name: stage === "prod" ? "macup" : `macup-${stage}`,
       workersDev: stage !== "prod",
-      routes:
-        stage === "prod"
-          ? [
-              { pattern: "osbyrne.me/macup", zoneId: "0cb5a43c6c2deaef9350d35778c30df4" },
-              { pattern: "osbyrne.me/macup/*", zoneId: "0cb5a43c6c2deaef9350d35778c30df4" },
-            ]
-          : [],
+      ...(stage === "prod"
+        ? {
+            domain: {
+              name: "macup.osbyrne.me",
+              zoneId: "0cb5a43c6c2deaef9350d35778c30df4",
+            },
+          }
+        : {}),
+      routes: [],
       main: "./worker/index.ts",
       assets: "./dist",
     });
 
     return {
-      url: stage === "prod" ? "https://osbyrne.me/macup/" : worker.url,
+      url: worker.url,
     };
   }),
 );

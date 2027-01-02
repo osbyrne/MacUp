@@ -10,7 +10,7 @@ const handleRequest = (request: Request, env: Env) =>
   Effect.gen(function* () {
     const url = new URL(request.url);
 
-    if (url.pathname === "/macup/api/health") {
+    if (url.pathname === "/api/health") {
       return Response.json({
         app: "MacUp",
         status: "ok",
@@ -27,9 +27,7 @@ const handleRequest = (request: Request, env: Env) =>
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
     return Effect.runPromise(
-      handleRequest(request, env).pipe(
-        Effect.catch((res) => Effect.succeed(res)),
-      ),
+      handleRequest(request, env).pipe(Effect.catch((res) => Effect.succeed(res))),
     );
   },
 };

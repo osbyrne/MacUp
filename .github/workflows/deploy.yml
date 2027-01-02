@@ -55,4 +55,4 @@ jobs:
         run: bunx alchemy deploy --stage prod --yes --adopt --no-input
 
       - name: Verify live deployment
-        run: curl -fsSL https://osbyrne.me/macup | grep -qi "MacUp"
+        run: curl -fsSL https://macup.osbyrne.me | grep -qi "MacUp"
